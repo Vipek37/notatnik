@@ -1,34 +1,62 @@
 
 /* =========================================
    NOTATNIK — SYSTEM KONT
+   Logowanie nazwą użytkownika i hasłem
    Supabase Auth + profiles
 ========================================= */
 
-// 1. UZUPEŁNIJ SWOJE DANE SUPABASE
+// 1. SUPABASE
 const SUPABASE_URL = "https://aeequxecqwchrsuazolu.supabase.co";
-const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_aD4Cd6G_";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_a4Cd6G_";
 
-// 2. POŁĄCZENIE
 if (!window.supabase) {
   throw new Error("Nie załadowano biblioteki Supabase.");
-}
-
-if (
-  !SUPABASE_PUBLISHABLE_KEY ||
-  SUPABASE_PUBLISHABLE_KEY.includes("WKLEJ_TUTAJ")
-) {
-  throw new Error("Uzupełnij klucz Supabase w pliku auth.js.");
 }
 
 const accountClient = window.supabase.createClient(
   SUPABASE_URL,
   SUPABASE_PUBLISHABLE_KEY
 );
+
 window.accountClient = accountClient;
 
 let currentAccount = null;
 
-// 3. STYLE OKNA KONTA
+// 2. POMOCNICZE
+const accountEl = id => document.getElementById(id);
+
+function usernameToEmail(username) {
+  return username.toLowerCase() + "@notatnik.local";
+}
+
+function accountMessage(message, type = "") {
+  const element = accountEl("accountMessage");
+  if (!element) return;
+
+  element.textContent = message;
+  element.className = "account-message " + type;
+}
+
+function accountBusy(busy) {
+  accountEl("accountRegister").disabled = busy;
+  accountEl("accountLogin").disabled = busy;
+
+  accountEl("accountRegister").textContent =
+    busy ? "CHWILKA..." : "UTWÓRZ KONTO";
+
+  accountEl("accountLogin").textContent =
+    busy ? "CHWILKA..." : "ZALOGUJ SIĘ";
+}
+
+function openAccountModal() {
+  accountModal.classList.remove("account-hidden");
+}
+
+function closeAccountModal() {
+  accountModal.classList.add("account-hidden");
+}
+
+// 3. STYLE
 const accountStyles = document.createElement("style");
 
 accountStyles.textContent = `
@@ -113,6 +141,7 @@ accountStyles.textContent = `
 
 .account-field input {
   width: 100%;
+  box-sizing: border-box;
   padding: 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -194,12 +223,18 @@ accountStyles.textContent = `
 
 document.head.appendChild(accountStyles);
 
-// 4. TWORZENIE INTERFEJSU
+// 4. INTERFEJS
 const accountButton = document.createElement("button");
 accountButton.id = "accountButton";
 accountButton.textContent = "👤 Konto";
 
-document.querySelector(".topbar").appendChild(accountButton);
+const topbar = document.querySelector(".topbar");
+
+if (!topbar) {
+  throw new Error("Nie znaleziono elementu .topbar.");
+}
+
+topbar.appendChild(accountButton);
 
 const accountModal = document.createElement("div");
 accountModal.id = "accountModal";
@@ -214,24 +249,16 @@ accountModal.innerHTML = `
 
     <div id="accountForm">
       <p class="account-subtitle">
-        Zaloguj się lub utwórz nowe konto Notatnika.
+        Zaloguj się lub utwórz konto Notatnika.
       </p>
 
-      <label class="account-field" id="usernameField">
+      <label class="account-field">
         <span>Nazwa użytkownika</span>
         <input id="accountUsername"
           type="text"
           maxlength="20"
-          placeholder="Twoja Nazwa"
+          placeholder="Twoja nazwa"
           autocomplete="username">
-      </label>
-
-      <label class="account-field">
-        <span>Adres e-mail</span>
-        <input id="accountEmail"
-          type="email"
-          placeholder="twoj@email.com"
-          autocomplete="email">
       </label>
 
       <label class="account-field">
@@ -248,10 +275,6 @@ accountModal.innerHTML = `
 
       <button class="account-secondary" id="accountLogin">
         ZALOGUJ SIĘ
-      </button>
-
-      <button class="account-secondary" id="accountResend">
-        WYŚLIJ PONOWNIE LINK
       </button>
 
       <div class="account-message" id="accountMessage"></div>
@@ -276,36 +299,13 @@ accountModal.innerHTML = `
 
 document.body.appendChild(accountModal);
 
-// 5. POMOCNICZE FUNKCJE
-const accountEl = id => document.getElementById(id);
-
-function accountMessage(message, type = "") {
-  const element = accountEl("accountMessage");
-  element.textContent = message;
-  element.className = "account-message " + type;
-}
-
-function accountBusy(busy) {
-  accountEl("accountRegister").disabled = busy;
-  accountEl("accountLogin").disabled = busy;
-
-  accountEl("accountRegister").textContent =
-    busy ? "CHWILKA..." : "UTWÓRZ KONTO";
-
-  accountEl("accountLogin").textContent =
-    busy ? "CHWILKA..." : "ZALOGUJ SIĘ";
-}
-
-function openAccountModal() {
-  accountModal.classList.remove("account-hidden");
-}
-
-function closeAccountModal() {
-  accountModal.classList.add("account-hidden");
-}
-
+// 5. OBSŁUGA OKNA
 accountButton.addEventListener("click", openAccountModal);
-accountEl("accountClose").addEventListener("click", closeAccountModal);
+
+accountEl("accountClose").addEventListener(
+  "click",
+  closeAccountModal
+);
 
 accountModal.addEventListener("click", event => {
   if (event.target === accountModal) {
@@ -313,7 +313,7 @@ accountModal.addEventListener("click", event => {
   }
 });
 
-// 6. PROFIL UŻYTKOWNIKA
+// 6. PROFIL
 async function ensureAccountProfile(user) {
   const username = user.user_metadata?.username;
 
@@ -349,10 +349,8 @@ async function ensureAccountProfile(user) {
 }
 
 // 7. REJESTRACJA
-
 async function registerAccount() {
   const username = accountEl("accountUsername").value.trim();
-  const email = accountEl("accountEmail").value.trim();
   const password = accountEl("accountPassword").value;
 
   if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
@@ -360,11 +358,6 @@ async function registerAccount() {
       "Nazwa musi mieć 3–20 znaków: litery, cyfry lub _.",
       "error"
     );
-    return;
-  }
-
-  if (!email || !email.includes("@")) {
-    accountMessage("Wpisz poprawny adres e-mail.", "error");
     return;
   }
 
@@ -377,79 +370,67 @@ async function registerAccount() {
   accountMessage("Tworzenie konta...");
 
   try {
+    const email = usernameToEmail(username);
+
     const { data, error } = await accountClient.auth.signUp({
       email,
       password,
       options: {
-        emailRedirectTo: "https://vipek37.github.io/notatnik/",
         data: {
-          username
+          username: username
         }
       }
     });
 
     if (error) throw error;
 
-    if (data.session && data.user) {
-      await ensureAccountProfile(data.user);
-      await refreshAccount(data.user);
-      accountMessage("Konto utworzone!", "success");
-    } else {
-      accountMessage(
-        "Konto utworzone! Sprawdź Gmail i potwierdź adres e-mail. Następnie zaloguj się.",
-        "success"
+    if (!data.session || !data.user) {
+      throw new Error(
+        "Supabase nie utworzył sesji. Sprawdź, czy Confirm email jest wyłączone."
       );
     }
+
+    await ensureAccountProfile(data.user);
+    await refreshAccount(data.user);
+
+    accountMessage("Konto utworzone! Zalogowano.", "success");
+
+    accountEl("accountPassword").value = "";
   } catch (error) {
     console.error("Rejestracja:", error);
-    accountMessage(
-      error.message || "Nie udało się utworzyć konta.",
-      "error"
-    );
+
+    let message = error.message || "Nie udało się utworzyć konta.";
+
+    if (
+      message.toLowerCase().includes("already registered") ||
+      message.toLowerCase().includes("already exists")
+    ) {
+      message = "Ta nazwa użytkownika jest już zajęta.";
+    }
+
+    accountMessage(message, "error");
   } finally {
     accountBusy(false);
   }
 }
 
-// PONOWNE WYSŁANIE LINKU POTWIERDZAJĄCEGO
-async function resendConfirmation() {
-  const email = accountEl("accountEmail").value.trim();
+// 8. LOGOWANIE
+async function loginAccount() {
+  const usernameOrEmail =
+    accountEl("accountUsername").value.trim();
 
-  if (!email || !email.includes("@")) {
-    accountMessage("Wpisz poprawny adres e-mail.", "error");
+  const password = accountEl("accountPassword").value;
+
+  if (!usernameOrEmail || !password) {
+    accountMessage("Wpisz nazwę użytkownika i hasło.", "error");
     return;
   }
 
-  accountMessage("Wysyłanie nowego linku...");
-
-  try {
-    const { error } = await accountClient.auth.resend({
-      type: "signup",
-      email,
-      options: {
-        emailRedirectTo: "https://vipek37.github.io/notatnik/"
-      }
-    });
-
-    if (error) throw error;
-
-    accountMessage(
-      "Wysłaliśmy nowy link. Sprawdź Gmail.",
-      "success"
-    );
-  } catch (error) {
-    console.error("Ponowne wysyłanie:", error);
-    accountMessage(error.message, "error");
-  }
-}
-
-// 8. LOGOWANIE
-async function loginAccount() {
-  const email = accountEl("accountEmail").value.trim();
-  const password = accountEl("accountPassword").value;
-
-  if (!email || !password) {
-    accountMessage("Wpisz e-mail i hasło.", "error");
+  if (
+    !usernameOrEmail.includes("@") &&
+    !/^[a-zA-Z0-9_]{3,20}$/.test(usernameOrEmail)
+  ) {
+    accountMessage("Nieprawidłowa nazwa użytkownika.", "error");
     return;
   }
 
@@ -457,10 +438,17 @@ async function loginAccount() {
   accountMessage("Logowanie...");
 
   try {
-    const { data, error } = await accountClient.auth.signInWithPassword({
-      email,
-      password
-    });
+    // Można zalogować się nazwą użytkownika
+    // albo starym adresem e-mail.
+    const email = usernameOrEmail.includes("@")
+      ? usernameOrEmail
+      : usernameToEmail(usernameOrEmail);
+
+    const { data, error } =
+      await accountClient.auth.signInWithPassword({
+        email,
+        password
+      });
 
     if (error) throw error;
 
@@ -468,9 +456,14 @@ async function loginAccount() {
     await refreshAccount(data.user);
 
     accountMessage("Zalogowano pomyślnie!", "success");
+
+    accountEl("accountPassword").value = "";
   } catch (error) {
     console.error("Logowanie:", error);
-    accountMessage(error.message || "Nie udało się zalogować.", "error");
+    accountMessage(
+      "Nieprawidłowa nazwa użytkownika lub hasło.",
+      "error"
+    );
   } finally {
     accountBusy(false);
   }
@@ -490,7 +483,7 @@ async function logoutAccount() {
   accountMessage("Wylogowano.", "success");
 }
 
-// 10. AKTUALIZACJA INTERFEJSU
+// 10. INTERFEJS ZALOGOWANEGO UŻYTKOWNIKA
 async function refreshAccount(user) {
   currentAccount = user;
   updateAccountInterface();
@@ -516,13 +509,7 @@ function updateAccountInterface() {
   }
 }
 
-// 11. OBSŁUGA PRZYCISKÓW
-
-accountEl("accountResend").addEventListener(
-  "click",
-  resendConfirmation
-);
-
+// 11. PRZYCISKI
 accountEl("accountRegister").addEventListener(
   "click",
   registerAccount
@@ -538,7 +525,7 @@ accountEl("accountLogout").addEventListener(
   logoutAccount
 );
 
-// 12. ODTWARZANIE SESJI
+// 12. SESJA
 accountClient.auth.onAuthStateChange((event, session) => {
   if (event === "SIGNED_OUT") {
     currentAccount = null;
@@ -551,11 +538,12 @@ accountClient.auth.onAuthStateChange((event, session) => {
   }
 });
 
+// 13. START
 (async function initAccount() {
   const { data, error } = await accountClient.auth.getSession();
 
   if (error) {
-    console.error("Sesja:", error);
+    console.error("Błąd sesji:", error);
     return;
   }
 
