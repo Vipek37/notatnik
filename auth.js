@@ -1,4 +1,3 @@
-```javascript
 (() => {
   "use strict";
 
@@ -36,7 +35,11 @@
     avatar_path: "",
     banner_path: ""
   };
+  let savedProfile = { ...profile };
+  let pendingProfileUploads = [];
+  let profileLoadToken = 0;
 
+  const USERNAME_PREFIX = "notatnik_username_";
   const $ = id => document.getElementById(id);
 
   const style = document.createElement("style");
@@ -311,6 +314,45 @@
       cursor:pointer;
     }
 
+    .notatnikProfileActions {
+      display:grid;
+      grid-template-columns:1fr 1fr;
+      gap:8px;
+      margin-top:9px;
+    }
+
+    .notatnikProfileSmallButton {
+      border:1px solid #3a3e55;
+      border-radius:9px;
+      padding:9px 10px;
+      background:#202333;
+      color:#cfd2e5;
+      font:inherit;
+      font-size:12px;
+      cursor:pointer;
+      transition:.18s ease;
+    }
+
+    .notatnikProfileSmallButton:hover {
+      border-color:#7778df;
+      background:#292d43;
+    }
+
+    .notatnikProfileSmallButton.danger {
+      color:#ffaaaa;
+      border-color:rgba(255,120,120,.25);
+    }
+
+    #notatnikProfilePreviewHint {
+      margin-top:9px;
+      color:#8f95ad;
+      font-size:12px;
+      line-height:1.45;
+    }
+
+    #notatnikProfileStatus[data-error="true"] { color:#ff9292; }
+    #notatnikProfileStatus[data-success="true"] { color:#8de0a5; }
+
     @media(max-width:500px) {
       #notatnikAccountModal {
         padding:19px;
@@ -384,6 +426,12 @@
               <input id="notatnikAvatarFile" type="file"
                 accept="image/png,image/jpeg,image/webp,image/gif">
             </label>
+            <div class="notatnikProfileActions">
+              <button id="notatnikAvatarRemove" type="button"
+                class="notatnikProfileSmallButton danger">Usuń zdjęcie</button>
+              <button id="notatnikAvatarRestore" type="button"
+                class="notatnikProfileSmallButton">Przywróć zapisane</button>
+            </div>
           </div>
 
           <div class="notatnikProfileSection">
@@ -393,6 +441,12 @@
               <input id="notatnikBannerFile" type="file"
                 accept="image/png,image/jpeg,image/webp,image/gif">
             </label>
+            <div class="notatnikProfileActions">
+              <button id="notatnikBannerRemove" type="button"
+                class="notatnikProfileSmallButton danger">Usuń baner</button>
+              <button id="notatnikBannerRestore" type="button"
+                class="notatnikProfileSmallButton">Przywróć zapisany</button>
+            </div>
           </div>
 
           <div class="notatnikProfileSection">
@@ -407,7 +461,10 @@
               maxlength="250" placeholder="Napisz coś o sobie..."></textarea>
           </div>
 
-          <div id="notatnikProfileStatus"></div>
+          <div id="notatnikProfilePreviewHint">
+            Podgląd aktualizuje się automatycznie. Zmiany zapiszą się po kliknięciu przycisku.
+          </div>
+          <div id="notatnikProfileStatus" role="status" aria-live="polite"></div>
 
           <button id="notatnikProfileSave" type="button">
             Zapisz profil
@@ -432,6 +489,13 @@
     $("notatnikAccountMessage").textContent = message || "";
     $("notatnikAccountMessage").style.color =
       success ? "#8de0a5" : "#ff8585";
+  }
+
+  function setProfileStatus(message, kind = "") {
+    const status = $("notatnikProfileStatus");
+    status.textContent = message || "";
+    status.dataset.error = kind === "error" ? "true" : "false";
+    status.dataset.success = kind === "success" ? "true" : "false";
   }
 
   function showAuthView() {
@@ -574,6 +638,13 @@
       currentSession = data.session;
       currentUsername = result.username || username;
 
+      if (currentSession?.user?.id && currentUsername) {
+        localStorage.setItem(
+          USERNAME_PREFIX + currentSession.user.id,
+          currentUsername
+        );
+      }
+
       updateAccountButton();
 
       setMessage(
@@ -609,15 +680,16 @@
   }
 
   function renderProfile() {
-    const displayName =
-      profile.display_name || currentUsername || "Użytkownik";
+    const displayName = $("notatnikDisplayName")
+      ? ($("notatnikDisplayName").value.trim() || currentUsername || "Użytkownik")
+      : (profile.display_name || currentUsername || "Użytkownik");
+    const bio = $("notatnikProfileBioInput")?.value ?? profile.bio;
 
     $("notatnikProfileName").textContent = displayName;
     $("notatnikProfileUsername").textContent =
       "@" + (currentUsername || "użytkownik");
-
     $("notatnikProfileBio").textContent =
-      profile.bio || "Ten użytkownik nie dodał jeszcze opisu.";
+      bio || "Ten użytkownik nie dodał jeszcze opisu.";
 
     const avatar = getPublicUrl(profile.avatar_path);
     const banner = getPublicUrl(profile.banner_path);
@@ -635,41 +707,42 @@
   async function loadProfile() {
     if (!currentSession?.user?.id) return;
 
-    $("notatnikProfileStatus").textContent = "Ładowanie profilu...";
+    const loadToken = ++profileLoadToken;
+    const userId = currentSession.user.id;
+    setProfileStatus("Ładowanie profilu...");
 
     const { data, error } = await accountClient
       .from("user_profiles")
       .select("display_name,bio,avatar_path,banner_path")
-      .eq("user_id", currentSession.user.id)
+      .eq("user_id", userId)
       .maybeSingle();
+
+    if (loadToken !== profileLoadToken || currentSession?.user?.id !== userId) return;
 
     if (error) {
       console.error("Błąd pobierania profilu:", error);
-      $("notatnikProfileStatus").textContent =
-        "Nie udało się pobrać profilu: " + error.message;
+      setProfileStatus("Nie udało się pobrać profilu: " + error.message, "error");
       return;
     }
 
-    if (data) {
-      profile = {
-        display_name: data.display_name || "",
-        bio: data.bio || "",
-        avatar_path: data.avatar_path || "",
-        banner_path: data.banner_path || ""
-      };
-    } else {
-      profile = {
-        display_name: currentUsername || "",
-        bio: "",
-        avatar_path: "",
-        banner_path: ""
-      };
-    }
+    profile = data ? {
+      display_name: data.display_name || "",
+      bio: data.bio || "",
+      avatar_path: data.avatar_path || "",
+      banner_path: data.banner_path || ""
+    } : {
+      display_name: currentUsername || "",
+      bio: "",
+      avatar_path: "",
+      banner_path: ""
+    };
 
+    savedProfile = { ...profile };
+    pendingProfileUploads = [];
     $("notatnikDisplayName").value = profile.display_name;
     $("notatnikProfileBioInput").value = profile.bio;
 
-    $("notatnikProfileStatus").textContent = "";
+    setProfileStatus("");
     renderProfile();
   }
 
@@ -714,6 +787,8 @@
 
     if (error) throw error;
 
+    pendingProfileUploads.push(path);
+
     if (kind === "avatar") {
       profile.avatar_path = path;
     } else {
@@ -721,6 +796,43 @@
     }
 
     renderProfile();
+  }
+
+  async function removeStorageFiles(paths) {
+    const uniquePaths = [...new Set((paths || []).filter(Boolean))];
+    if (!uniquePaths.length) return;
+
+    const { error } = await accountClient.storage
+      .from("profile-media")
+      .remove(uniquePaths);
+
+    if (error) {
+      console.warn("Nie udało się usunąć części plików profilu:", error);
+    }
+  }
+
+  async function discardPendingUploads() {
+    const paths = [...pendingProfileUploads];
+    pendingProfileUploads = [];
+    await removeStorageFiles(paths);
+  }
+
+  function removeProfileImage(kind) {
+    if (kind === "avatar") profile.avatar_path = "";
+    else profile.banner_path = "";
+    renderProfile();
+    setProfileStatus(
+      kind === "avatar"
+        ? "Zdjęcie usunięte z podglądu. Zapisz profil, aby zatwierdzić."
+        : "Baner usunięty z podglądu. Zapisz profil, aby zatwierdzić."
+    );
+  }
+
+  function restoreProfileImage(kind) {
+    if (kind === "avatar") profile.avatar_path = savedProfile.avatar_path || "";
+    else profile.banner_path = savedProfile.banner_path || "";
+    renderProfile();
+    setProfileStatus("Przywrócono zapisany obraz. Zapisz profil, aby zatwierdzić.");
   }
 
   async function saveProfile() {
@@ -761,22 +873,36 @@
 
       if (error) throw error;
 
+      const previousPaths = [
+        savedProfile.avatar_path,
+        savedProfile.banner_path
+      ];
+      const nextPaths = [profile.avatar_path, profile.banner_path];
+
       profile = {
         display_name: displayName,
         bio,
         avatar_path: profile.avatar_path,
         banner_path: profile.banner_path
       };
+      savedProfile = { ...profile };
+
+      const obsoletePaths = previousPaths.filter(
+        path => path && !nextPaths.includes(path)
+      );
+      const unreferencedUploads = pendingProfileUploads.filter(
+        path => !nextPaths.includes(path)
+      );
+
+      pendingProfileUploads = [];
+      await removeStorageFiles([...obsoletePaths, ...unreferencedUploads]);
 
       renderProfile();
-
-      $("notatnikProfileStatus").textContent =
-        "Profil został zapisany!";
+      setProfileStatus("Profil został zapisany!", "success");
 
     } catch (error) {
       console.error("Błąd zapisywania profilu:", error);
-      $("notatnikProfileStatus").textContent =
-        "Błąd: " + error.message;
+      setProfileStatus("Błąd: " + error.message, "error");
     } finally {
       button.disabled = false;
       button.textContent = "Zapisz profil";
@@ -793,6 +919,8 @@
 
     currentSession = null;
     currentUsername = null;
+    profileLoadToken++;
+    await discardPendingUploads();
 
     profile = {
       display_name: "",
@@ -825,6 +953,7 @@
     button.addEventListener("click", openModal);
 
     const topbar =
+      $("notatnikAccountArea") ||
       document.querySelector(".topbar") ||
       document.querySelector("header");
 
@@ -857,27 +986,46 @@
     $("notatnikProfileStatus").textContent = "";
   });
 
-  $("notatnikProfileBack").addEventListener("click", () => {
+  $("notatnikProfileBack").addEventListener("click", async () => {
+    await discardPendingUploads();
+    profile = { ...savedProfile };
+    $("notatnikDisplayName").value = savedProfile.display_name || "";
+    $("notatnikProfileBioInput").value = savedProfile.bio || "";
     $("notatnikProfileEdit").style.display = "none";
     $("notatnikProfileEditButton").style.display = "block";
+    setProfileStatus("Niezapisane zmiany zostały cofnięte.");
     renderProfile();
   });
 
   $("notatnikProfileSave").addEventListener("click", saveProfile);
 
+  $("notatnikDisplayName").addEventListener("input", renderProfile);
+  $("notatnikProfileBioInput").addEventListener("input", renderProfile);
+
+  $("notatnikAvatarRemove").addEventListener("click", () =>
+    removeProfileImage("avatar")
+  );
+  $("notatnikBannerRemove").addEventListener("click", () =>
+    removeProfileImage("banner")
+  );
+  $("notatnikAvatarRestore").addEventListener("click", () =>
+    restoreProfileImage("avatar")
+  );
+  $("notatnikBannerRestore").addEventListener("click", () =>
+    restoreProfileImage("banner")
+  );
+
   $("notatnikAvatarFile").addEventListener("change", async event => {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    $("notatnikProfileStatus").textContent = "Wgrywanie zdjęcia...";
+    setProfileStatus("Wgrywanie zdjęcia...");
 
     try {
       await uploadProfileImage(file, "avatar");
-      $("notatnikProfileStatus").textContent =
-        "Zdjęcie wgrane. Kliknij Zapisz profil.";
+      setProfileStatus("Zdjęcie wgrane. Kliknij Zapisz profil.", "success");
     } catch (error) {
-      $("notatnikProfileStatus").textContent =
-        "Błąd zdjęcia: " + error.message;
+      setProfileStatus("Błąd zdjęcia: " + error.message, "error");
     }
 
     event.target.value = "";
@@ -887,15 +1035,13 @@
     const file = event.target.files?.[0];
     if (!file) return;
 
-    $("notatnikProfileStatus").textContent = "Wgrywanie baneru...";
+    setProfileStatus("Wgrywanie baneru...");
 
     try {
       await uploadProfileImage(file, "banner");
-      $("notatnikProfileStatus").textContent =
-        "Baner wgrany. Kliknij Zapisz profil.";
+      setProfileStatus("Baner wgrany. Kliknij Zapisz profil.", "success");
     } catch (error) {
-      $("notatnikProfileStatus").textContent =
-        "Błąd baneru: " + error.message;
+      setProfileStatus("Błąd baneru: " + error.message, "error");
     }
 
     event.target.value = "";
@@ -918,20 +1064,38 @@
     }
 
     currentSession = data.session;
-    currentUsername =
-      data.session?.user?.user_metadata?.username || null;
+    currentUsername = data.session
+      ? (
+          data.session.user?.user_metadata?.username ||
+          localStorage.getItem(USERNAME_PREFIX + data.session.user.id) ||
+          null
+        )
+      : null;
 
     updateAccountButton();
   });
 
   accountClient.auth.onAuthStateChange((_event, session) => {
     currentSession = session;
-    currentUsername =
-      session?.user?.user_metadata?.username || currentUsername;
+    currentUsername = session
+      ? (
+          session.user?.user_metadata?.username ||
+          localStorage.getItem(USERNAME_PREFIX + session.user.id) ||
+          null
+        )
+      : null;
 
-    if (!session) currentUsername = null;
+    if (!session) {
+      profileLoadToken++;
+      profile = {
+        display_name: "",
+        bio: "",
+        avatar_path: "",
+        banner_path: ""
+      };
+      savedProfile = { ...profile };
+    }
 
     updateAccountButton();
   });
 })();
-```

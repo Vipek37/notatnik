@@ -1,4 +1,3 @@
-```javascript
 (() => {
   "use strict";
 
@@ -395,4 +394,3 @@
     getUserId: () => activeUserId
   };
 })();
-```

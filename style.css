@@ -3384,7 +3384,7 @@ body[data-theme="purple"] .folder-row[data-folder-id="all"]:hover {
   transform: scale(.95) !important;
 }
 
-```css
+
 /* ===== ACCOUNT BUTTON — GLASS PREMIUM ===== */
 
 #notatnikAccountButton {
@@ -3495,4 +3495,34 @@ body[data-theme="purple"] .folder-row[data-folder-id="all"]:hover {
   outline: 2px solid #a88aff !important;
   outline-offset: 4px !important;
 }
-```
+
+
+
+/* ============================================================
+   NOTATNIK — STREFA KONTA I PROFILU
+   ============================================================ */
+
+.notatnik-account-area {
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  flex:0 0 auto;
+  min-width:max-content;
+  margin-left:auto;
+  padding-left:10px;
+}
+
+.notatnik-account-area #notatnikAccountButton {
+  white-space:nowrap;
+}
+
+@media (max-width: 720px) {
+  .notatnik-account-area {
+    padding-left:4px;
+  }
+
+  .notatnik-account-area #notatnikAccountButton {
+    padding:8px 11px !important;
+    font-size:12px !important;
+  }
+}
