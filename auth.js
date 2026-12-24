@@ -3,7 +3,7 @@
   "use strict";
 
   const SUPABASE_URL =
-    "https://aeequxecqwchrsuazolu.supabase.co/rest/v1/";
+    "https://aeequxecqwchrsuazolu.supabase.co";
 
   const SUPABASE_PUBLISHABLE_KEY =
     "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_aD4Cd6G_";
