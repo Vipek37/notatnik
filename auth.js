@@ -3,10 +3,11 @@
   "use strict";
 
   const SUPABASE_URL = "https://aeequxecqwchrsuazolu.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_a4Cd6G_";
+  const SUPABASE_PUBLISHABLE_KEY =
+    "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_a4Cd6G_";
 
   if (!window.supabase?.createClient) {
-    console.error("Brak biblioteki Supabase. Sprawdź index.html.");
+    console.error("Brak biblioteki Supabase.");
     return;
   }
 
@@ -29,174 +30,295 @@
   let currentSession = null;
   let currentUsername = null;
   let currentMode = "login";
+  let profile = {
+    display_name: "",
+    bio: "",
+    avatar_path: "",
+    banner_path: ""
+  };
+
+  const $ = id => document.getElementById(id);
 
   const style = document.createElement("style");
 
   style.textContent = `
     #notatnikAccountButton {
-      display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      gap: 10px !important;
-      min-height: 43px !important;
-      padding: 0 17px !important;
-      border: 1px solid rgba(164,155,255,.55) !important;
-      border-radius: 13px !important;
-      background: linear-gradient(135deg,#5965e9 0%,#7957e8 55%,#985fe9 100%) !important;
-      color: #fff !important;
-      font: inherit !important;
-      font-size: 13px !important;
-      font-weight: 750 !important;
-      letter-spacing: .2px !important;
-      cursor: pointer !important;
-      box-shadow: 0 5px 18px rgba(100,83,225,.28), inset 0 1px 0 rgba(255,255,255,.2) !important;
-      transition: transform .22s ease, box-shadow .22s ease, filter .22s ease !important;
+      display:inline-flex !important;
+      align-items:center !important;
+      gap:9px !important;
+      padding:10px 16px !important;
+      border:1px solid rgba(151,129,255,.4) !important;
+      border-radius:13px !important;
+      background:linear-gradient(135deg,#5965e9,#925de8) !important;
+      color:white !important;
+      font:inherit !important;
+      font-size:13px !important;
+      font-weight:700 !important;
+      cursor:pointer !important;
+      box-shadow:0 5px 18px rgba(100,83,225,.25) !important;
+      transition:.2s ease !important;
     }
 
     #notatnikAccountButton::before {
-      content: "♙";
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 23px;
-      height: 23px;
-      border-radius: 8px;
-      background: rgba(255,255,255,.17);
-      font-size: 17px;
+      content:"♙";
+      font-size:18px;
     }
 
     #notatnikAccountButton:hover {
-      transform: translateY(-2px) !important;
-      filter: brightness(1.12) !important;
-      box-shadow: 0 9px 26px rgba(100,83,225,.43), inset 0 1px 0 rgba(255,255,255,.25) !important;
-    }
-
-    #notatnikAccountButton:active {
-      transform: scale(.96) !important;
-    }
-
-    #notatnikAccountButton:focus-visible {
-      outline: 2px solid #a9afff !important;
-      outline-offset: 3px !important;
+      transform:translateY(-2px) !important;
+      filter:brightness(1.13) !important;
+      box-shadow:0 8px 25px rgba(100,83,225,.4) !important;
     }
 
     #notatnikAccountOverlay {
-      position: fixed;
-      inset: 0;
-      z-index: 99999;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-      background: rgba(0,0,0,.72);
-      backdrop-filter: blur(8px);
+      position:fixed;
+      inset:0;
+      z-index:99999;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      padding:18px;
+      background:rgba(0,0,0,.76);
+      backdrop-filter:blur(9px);
+      overflow-y:auto;
     }
 
     #notatnikAccountOverlay.visible {
-      display: flex;
+      display:flex;
     }
 
     #notatnikAccountModal {
-      width: min(420px, 100%);
-      padding: 25px;
-      border: 1px solid #343747;
-      border-radius: 18px;
-      background: #171923;
-      color: #f1f2f8;
-      box-shadow: 0 25px 80px rgba(0,0,0,.45);
-      font-family: inherit;
+      position:relative;
+      box-sizing:border-box;
+      width:min(480px,100%);
+      max-height:92vh;
+      overflow-y:auto;
+      padding:25px;
+      border:1px solid #343747;
+      border-radius:19px;
+      background:#171923;
+      color:#f1f2f8;
+      box-shadow:0 25px 80px rgba(0,0,0,.5);
+      font-family:inherit;
     }
 
     #notatnikAccountModal h2 {
-      margin: 0 0 8px;
-      font-size: 23px;
+      margin:0 0 8px;
+      font-size:23px;
     }
 
     #notatnikAccountDescription {
-      color: #9da2b5;
-      margin: 0 0 22px;
-      font-size: 14px;
+      color:#9da2b5;
+      margin:0 0 20px;
+      font-size:14px;
     }
 
     #notatnikAccountModal label {
-      display: block;
-      margin: 14px 0 7px;
-      color: #c9ccda;
-      font-size: 13px;
+      display:block;
+      margin:14px 0 7px;
+      color:#c9ccda;
+      font-size:13px;
     }
 
-    #notatnikAccountModal input {
-      box-sizing: border-box;
-      width: 100%;
-      padding: 12px 13px;
-      border: 1px solid #343747;
-      border-radius: 9px;
-      outline: none;
-      background: #101116;
-      color: white;
-      font: inherit;
+    #notatnikAccountModal input,
+    #notatnikAccountModal textarea {
+      box-sizing:border-box;
+      width:100%;
+      padding:12px 13px;
+      border:1px solid #343747;
+      border-radius:9px;
+      outline:none;
+      background:#101116;
+      color:white;
+      font:inherit;
     }
 
-    #notatnikAccountModal input:focus {
-      border-color: #5965e9;
-      box-shadow: 0 0 0 3px rgba(89,101,233,.15);
+    #notatnikAccountModal textarea {
+      min-height:90px;
+      resize:vertical;
+    }
+
+    #notatnikAccountModal input:focus,
+    #notatnikAccountModal textarea:focus {
+      border-color:#5965e9;
+      box-shadow:0 0 0 3px rgba(89,101,233,.15);
     }
 
     #notatnikAccountMessage {
-      min-height: 20px;
-      margin: 14px 0;
-      color: #ff8585;
-      font-size: 13px;
-      line-height: 1.5;
-      overflow-wrap: anywhere;
+      min-height:20px;
+      margin:14px 0;
+      color:#ff8585;
+      font-size:13px;
+      line-height:1.5;
+      overflow-wrap:anywhere;
     }
 
-    #notatnikAccountSubmit {
-      width: 100%;
-      padding: 12px;
-      border: 0;
-      border-radius: 9px;
-      background: #5965e9;
-      color: white;
-      font: inherit;
-      font-weight: 700;
-      cursor: pointer;
+    #notatnikAccountSubmit,
+    #notatnikProfileSave {
+      width:100%;
+      padding:12px;
+      border:0;
+      border-radius:10px;
+      background:linear-gradient(135deg,#5965e9,#8258df);
+      color:white;
+      font:inherit;
+      font-weight:700;
+      cursor:pointer;
+      transition:.2s;
     }
 
-    #notatnikAccountSubmit:hover {
-      background: #6975f5;
+    #notatnikAccountSubmit:hover,
+    #notatnikProfileSave:hover {
+      filter:brightness(1.13);
     }
 
-    #notatnikAccountSubmit:disabled {
-      opacity: .6;
-      cursor: wait;
+    #notatnikAccountSubmit:disabled,
+    #notatnikProfileSave:disabled {
+      opacity:.6;
+      cursor:wait;
     }
 
     #notatnikAccountSwitch,
     #notatnikAccountLogout,
     #notatnikAccountClose {
-      border: 0;
-      background: transparent;
-      color: #aab1ff;
-      font: inherit;
-      cursor: pointer;
+      border:0;
+      background:transparent;
+      color:#aab1ff;
+      font:inherit;
+      cursor:pointer;
     }
 
     #notatnikAccountSwitch {
-      display: block;
-      margin: 16px auto 0;
+      display:block;
+      margin:16px auto 0;
     }
 
     #notatnikAccountClose {
-      float: right;
-      color: #a0a4b5;
-      font-size: 22px;
+      position:absolute;
+      top:12px;
+      right:16px;
+      color:#a0a4b5;
+      font-size:25px;
+      z-index:5;
     }
 
     #notatnikAccountLogout {
-      display: none;
-      margin-top: 15px;
-      color: #ff9292;
+      display:block;
+      margin:15px auto 0;
+      color:#ff9292;
+    }
+
+    #notatnikProfileView {
+      display:none;
+    }
+
+    #notatnikProfileBanner {
+      position:relative;
+      height:145px;
+      margin:-25px -25px 0;
+      background:linear-gradient(120deg,#30245f,#6550b8,#26365f);
+      background-size:cover;
+      background-position:center;
+      border-radius:18px 18px 0 0;
+    }
+
+    #notatnikProfileAvatar {
+      position:absolute;
+      left:22px;
+      bottom:-38px;
+      width:88px;
+      height:88px;
+      border:4px solid #171923;
+      border-radius:23px;
+      background:#292d40;
+      object-fit:cover;
+    }
+
+    #notatnikProfileIdentity {
+      padding:48px 0 15px;
+    }
+
+    #notatnikProfileName {
+      font-size:21px;
+      font-weight:800;
+      overflow-wrap:anywhere;
+    }
+
+    #notatnikProfileUsername {
+      margin-top:4px;
+      color:#969bb0;
+      font-size:13px;
+    }
+
+    #notatnikProfileBio {
+      margin-top:12px;
+      color:#c6c9d6;
+      font-size:14px;
+      line-height:1.5;
+      white-space:pre-wrap;
+      overflow-wrap:anywhere;
+    }
+
+    .notatnikProfileSection {
+      margin-top:17px;
+      padding:15px;
+      border:1px solid #303447;
+      border-radius:13px;
+      background:#1d202d;
+    }
+
+    .notatnikProfileSection h3 {
+      margin:0 0 12px;
+      font-size:14px;
+    }
+
+    .notatnikProfileUpload {
+      display:block;
+      width:100%;
+      margin-top:9px;
+      padding:11px;
+      border:1px dashed #5965a5;
+      border-radius:9px;
+      background:#25283a;
+      color:#d5d4ff;
+      text-align:center;
+      font-size:13px;
+      cursor:pointer;
+    }
+
+    .notatnikProfileUpload input {
+      display:none;
+    }
+
+    #notatnikProfileStatus {
+      min-height:18px;
+      margin:10px 0;
+      color:#8de0a5;
+      font-size:13px;
+    }
+
+    #notatnikProfileEdit {
+      display:none;
+    }
+
+    .notatnikProfileBack {
+      display:block;
+      margin:13px auto 0;
+      border:0;
+      background:transparent;
+      color:#aab1ff;
+      font:inherit;
+      cursor:pointer;
+    }
+
+    @media(max-width:500px) {
+      #notatnikAccountModal {
+        padding:19px;
+      }
+
+      #notatnikProfileBanner {
+        margin:-19px -19px 0;
+      }
     }
   `;
 
@@ -207,50 +329,134 @@
 
   overlay.innerHTML = `
     <section id="notatnikAccountModal">
-      <button id="notatnikAccountClose" type="button" aria-label="Zamknij">×</button>
-      <h2 id="notatnikAccountTitle">Logowanie</h2>
-      <p id="notatnikAccountDescription">Zaloguj się do swojego Notatnika.</p>
+      <button id="notatnikAccountClose" type="button">×</button>
 
-      <form id="notatnikAccountForm">
-        <label for="notatnikAccountUsername">Nazwa użytkownika</label>
-        <input id="notatnikAccountUsername" type="text" minlength="3" maxlength="20" autocomplete="username" required>
+      <div id="notatnikAuthView">
+        <h2 id="notatnikAccountTitle">Logowanie</h2>
+        <p id="notatnikAccountDescription">
+          Zaloguj się do swojego Notatnika.
+        </p>
 
-        <label for="notatnikAccountPassword">Hasło</label>
-        <input id="notatnikAccountPassword" type="password" minlength="8" maxlength="128" autocomplete="current-password" required>
+        <form id="notatnikAccountForm">
+          <label for="notatnikAccountUsername">Nazwa użytkownika</label>
+          <input id="notatnikAccountUsername"
+            type="text" minlength="3" maxlength="20"
+            autocomplete="username" required>
 
-        <div id="notatnikAccountMessage" role="status"></div>
-        <button id="notatnikAccountSubmit" type="submit">Zaloguj się</button>
-      </form>
+          <label for="notatnikAccountPassword">Hasło</label>
+          <input id="notatnikAccountPassword"
+            type="password" minlength="8" maxlength="128"
+            autocomplete="current-password" required>
 
-      <button id="notatnikAccountSwitch" type="button">Nie masz konta? Zarejestruj się</button>
-      <button id="notatnikAccountLogout" type="button">Wyloguj się</button>
+          <div id="notatnikAccountMessage" role="status"></div>
+
+          <button id="notatnikAccountSubmit" type="submit">
+            Zaloguj się
+          </button>
+        </form>
+
+        <button id="notatnikAccountSwitch" type="button">
+          Nie masz konta? Zarejestruj się
+        </button>
+      </div>
+
+      <div id="notatnikProfileView">
+        <div id="notatnikProfileBanner">
+          <img id="notatnikProfileAvatar" alt="Zdjęcie profilowe">
+        </div>
+
+        <div id="notatnikProfileIdentity">
+          <div id="notatnikProfileName">Użytkownik</div>
+          <div id="notatnikProfileUsername"></div>
+          <div id="notatnikProfileBio"></div>
+        </div>
+
+        <button id="notatnikProfileEditButton"
+          type="button" class="notatnikProfileUpload">
+          Edytuj profil
+        </button>
+
+        <div id="notatnikProfileEdit">
+          <div class="notatnikProfileSection">
+            <h3>Zdjęcie profilowe</h3>
+            <label class="notatnikProfileUpload">
+              Wybierz zdjęcie
+              <input id="notatnikAvatarFile" type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif">
+            </label>
+          </div>
+
+          <div class="notatnikProfileSection">
+            <h3>Baner profilu</h3>
+            <label class="notatnikProfileUpload">
+              Wybierz baner
+              <input id="notatnikBannerFile" type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif">
+            </label>
+          </div>
+
+          <div class="notatnikProfileSection">
+            <h3>Dane profilu</h3>
+
+            <label for="notatnikDisplayName">Nazwa wyświetlana</label>
+            <input id="notatnikDisplayName"
+              maxlength="30" placeholder="Twoja nazwa">
+
+            <label for="notatnikProfileBioInput">Opis profilu</label>
+            <textarea id="notatnikProfileBioInput"
+              maxlength="250" placeholder="Napisz coś o sobie..."></textarea>
+          </div>
+
+          <div id="notatnikProfileStatus"></div>
+
+          <button id="notatnikProfileSave" type="button">
+            Zapisz profil
+          </button>
+
+          <button id="notatnikProfileBack"
+            type="button" class="notatnikProfileBack">
+            Wróć do profilu
+          </button>
+        </div>
+
+        <button id="notatnikAccountLogout" type="button">
+          Wyloguj się
+        </button>
+      </div>
     </section>
   `;
 
   document.body.appendChild(overlay);
 
-  const $ = id => document.getElementById(id);
-
   function setMessage(message, success = false) {
-    const element = $("notatnikAccountMessage");
-    element.textContent = message || "";
-    element.style.color = success ? "#8de0a5" : "#ff8585";
+    $("notatnikAccountMessage").textContent = message || "";
+    $("notatnikAccountMessage").style.color =
+      success ? "#8de0a5" : "#ff8585";
+  }
+
+  function showAuthView() {
+    $("notatnikAuthView").style.display = "block";
+    $("notatnikProfileView").style.display = "none";
+  }
+
+  function showProfileView() {
+    $("notatnikAuthView").style.display = "none";
+    $("notatnikProfileView").style.display = "block";
+    $("notatnikProfileEdit").style.display = "none";
+    $("notatnikProfileEditButton").style.display = "block";
+    renderProfile();
   }
 
   function openModal() {
     overlay.classList.add("visible");
-    setMessage("");
 
     if (currentSession) {
-      $("notatnikAccountTitle").textContent = "Twoje konto";
-      $("notatnikAccountDescription").textContent =
-        `Zalogowano jako ${currentUsername || "użytkownik"}.`;
-
-      $("notatnikAccountForm").style.display = "none";
-      $("notatnikAccountSwitch").style.display = "none";
-      $("notatnikAccountLogout").style.display = "block";
+      showProfileView();
+      loadProfile();
     } else {
+      showAuthView();
       updateMode();
+      setMessage("");
     }
   }
 
@@ -280,9 +486,7 @@
     $("notatnikAccountPassword").autocomplete =
       register ? "new-password" : "current-password";
 
-    $("notatnikAccountForm").style.display = "block";
-    $("notatnikAccountSwitch").style.display = "block";
-    $("notatnikAccountLogout").style.display = "none";
+    setMessage("");
   }
 
   async function readFunctionError(error) {
@@ -292,31 +496,16 @@
       const context = error?.context;
 
       if (context) {
-        let response = context;
-
-        if (typeof context.clone === "function") {
-          response = context.clone();
-        }
+        const response =
+          typeof context.clone === "function" ? context.clone() : context;
 
         if (typeof response.json === "function") {
           const body = await response.json();
-          if (body?.error) message = body.error;
-          else if (body?.message) message = body.message;
-        } else if (typeof response.text === "function") {
-          const text = await response.text();
-
-          if (text) {
-            try {
-              const body = JSON.parse(text);
-              message = body.error || body.message || text;
-            } catch {
-              message = text;
-            }
-          }
+          message = body?.error || body?.message || message;
         }
       }
-    } catch (parseError) {
-      console.warn("Nie udało się odczytać błędu funkcji:", parseError);
+    } catch (e) {
+      console.warn("Nie udało się odczytać błędu:", e);
     }
 
     return message;
@@ -333,7 +522,9 @@
     }
 
     if (!data) throw new Error("Serwer nie zwrócił odpowiedzi.");
-    if (!data.success) throw new Error(data.error || "Operacja nie powiodła się.");
+    if (!data.success) {
+      throw new Error(data.error || "Operacja nie powiodła się.");
+    }
 
     return data;
   }
@@ -368,7 +559,8 @@
         password
       });
 
-      if (!result.session?.access_token || !result.session?.refresh_token) {
+      if (!result.session?.access_token ||
+          !result.session?.refresh_token) {
         throw new Error("Serwer nie zwrócił prawidłowej sesji.");
       }
 
@@ -382,6 +574,8 @@
       currentSession = data.session;
       currentUsername = result.username || username;
 
+      updateAccountButton();
+
       setMessage(
         action === "register"
           ? "Konto zostało utworzone."
@@ -389,8 +583,11 @@
         true
       );
 
-      updateAccountButton();
-      setTimeout(closeModal, 500);
+      setTimeout(() => {
+        showProfileView();
+        loadProfile();
+      }, 500);
+
     } catch (error) {
       console.error("Błąd konta:", error);
       setMessage(error.message || "Wystąpił nieznany błąd.");
@@ -401,16 +598,209 @@
     }
   }
 
+  function getPublicUrl(path) {
+    if (!path) return "";
+
+    const { data } = accountClient.storage
+      .from("profile-media")
+      .getPublicUrl(path);
+
+    return data.publicUrl;
+  }
+
+  function renderProfile() {
+    const displayName =
+      profile.display_name || currentUsername || "Użytkownik";
+
+    $("notatnikProfileName").textContent = displayName;
+    $("notatnikProfileUsername").textContent =
+      "@" + (currentUsername || "użytkownik");
+
+    $("notatnikProfileBio").textContent =
+      profile.bio || "Ten użytkownik nie dodał jeszcze opisu.";
+
+    const avatar = getPublicUrl(profile.avatar_path);
+    const banner = getPublicUrl(profile.banner_path);
+
+    $("notatnikProfileAvatar").src =
+      avatar || "data:image/svg+xml," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100%" height="100%" fill="#292d40"/><text x="50%" y="58%" text-anchor="middle" font-size="48" fill="#aaaaff">♙</text></svg>'
+      );
+
+    $("notatnikProfileBanner").style.backgroundImage = banner
+      ? `url("${banner}")`
+      : "linear-gradient(120deg,#30245f,#6550b8,#26365f)";
+  }
+
+  async function loadProfile() {
+    if (!currentSession?.user?.id) return;
+
+    $("notatnikProfileStatus").textContent = "Ładowanie profilu...";
+
+    const { data, error } = await accountClient
+      .from("user_profiles")
+      .select("display_name,bio,avatar_path,banner_path")
+      .eq("user_id", currentSession.user.id)
+      .maybeSingle();
+
+    if (error) {
+      console.error("Błąd pobierania profilu:", error);
+      $("notatnikProfileStatus").textContent =
+        "Nie udało się pobrać profilu: " + error.message;
+      return;
+    }
+
+    if (data) {
+      profile = {
+        display_name: data.display_name || "",
+        bio: data.bio || "",
+        avatar_path: data.avatar_path || "",
+        banner_path: data.banner_path || ""
+      };
+    } else {
+      profile = {
+        display_name: currentUsername || "",
+        bio: "",
+        avatar_path: "",
+        banner_path: ""
+      };
+    }
+
+    $("notatnikDisplayName").value = profile.display_name;
+    $("notatnikProfileBioInput").value = profile.bio;
+
+    $("notatnikProfileStatus").textContent = "";
+    renderProfile();
+  }
+
+  async function uploadProfileImage(file, kind) {
+    if (!currentSession?.user?.id) {
+      throw new Error("Najpierw zaloguj się na konto.");
+    }
+
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      throw new Error("Wybierz plik graficzny.");
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error("Obraz może mieć maksymalnie 5 MB.");
+    }
+
+    const extensionMap = {
+      "image/jpeg": "jpg",
+      "image/png": "png",
+      "image/webp": "webp",
+      "image/gif": "gif"
+    };
+
+    const extension = extensionMap[file.type];
+
+    if (!extension) {
+      throw new Error("Dozwolone formaty: JPG, PNG, WEBP i GIF.");
+    }
+
+    const path =
+      currentSession.user.id + "/" + kind + "-" +
+      Date.now() + "." + extension;
+
+    const { error } = await accountClient.storage
+      .from("profile-media")
+      .upload(path, file, {
+        contentType: file.type,
+        upsert: false
+      });
+
+    if (error) throw error;
+
+    if (kind === "avatar") {
+      profile.avatar_path = path;
+    } else {
+      profile.banner_path = path;
+    }
+
+    renderProfile();
+  }
+
+  async function saveProfile() {
+    if (!currentSession?.user?.id) {
+      $("notatnikProfileStatus").textContent = "Zaloguj się ponownie.";
+      return;
+    }
+
+    const button = $("notatnikProfileSave");
+    button.disabled = true;
+    button.textContent = "Zapisywanie...";
+    $("notatnikProfileStatus").textContent = "";
+
+    try {
+      const displayName = $("notatnikDisplayName").value.trim();
+      const bio = $("notatnikProfileBioInput").value.trim();
+
+      if (displayName.length > 30) {
+        throw new Error("Nazwa może mieć maksymalnie 30 znaków.");
+      }
+
+      if (bio.length > 250) {
+        throw new Error("Opis może mieć maksymalnie 250 znaków.");
+      }
+
+      const updatedProfile = {
+        user_id: currentSession.user.id,
+        display_name: displayName,
+        bio,
+        avatar_path: profile.avatar_path,
+        banner_path: profile.banner_path,
+        updated_at: new Date().toISOString()
+      };
+
+      const { error } = await accountClient
+        .from("user_profiles")
+        .upsert(updatedProfile, { onConflict: "user_id" });
+
+      if (error) throw error;
+
+      profile = {
+        display_name: displayName,
+        bio,
+        avatar_path: profile.avatar_path,
+        banner_path: profile.banner_path
+      };
+
+      renderProfile();
+
+      $("notatnikProfileStatus").textContent =
+        "Profil został zapisany!";
+
+    } catch (error) {
+      console.error("Błąd zapisywania profilu:", error);
+      $("notatnikProfileStatus").textContent =
+        "Błąd: " + error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Zapisz profil";
+    }
+  }
+
   async function logout() {
     const { error } = await accountClient.auth.signOut();
 
     if (error) {
-      setMessage(error.message);
+      $("notatnikProfileStatus").textContent = error.message;
       return;
     }
 
     currentSession = null;
     currentUsername = null;
+
+    profile = {
+      display_name: "",
+      bio: "",
+      avatar_path: "",
+      banner_path: ""
+    };
+
     updateAccountButton();
     closeModal();
   }
@@ -420,13 +810,15 @@
     if (!button) return;
 
     button.textContent = currentSession
-      ? `Konto: ${currentUsername || "zalogowano"}`
+      ? "Mój profil"
       : "Konto";
   }
 
   function createAccountButton() {
-    const button = document.createElement("button");
+    const existing = $("notatnikAccountButton");
+    if (existing) return;
 
+    const button = document.createElement("button");
     button.id = "notatnikAccountButton";
     button.type = "button";
     button.textContent = "Konto";
@@ -443,16 +835,71 @@
     }
   }
 
-  $("notatnikAccountForm").addEventListener("submit", handleSubmit);
+  $("notatnikAccountForm").addEventListener(
+    "submit",
+    handleSubmit
+  );
 
   $("notatnikAccountSwitch").addEventListener("click", () => {
-    currentMode = currentMode === "login" ? "register" : "login";
-    setMessage("");
+    currentMode =
+      currentMode === "login" ? "register" : "login";
+
     updateMode();
   });
 
   $("notatnikAccountClose").addEventListener("click", closeModal);
+
   $("notatnikAccountLogout").addEventListener("click", logout);
+
+  $("notatnikProfileEditButton").addEventListener("click", () => {
+    $("notatnikProfileEdit").style.display = "block";
+    $("notatnikProfileEditButton").style.display = "none";
+    $("notatnikProfileStatus").textContent = "";
+  });
+
+  $("notatnikProfileBack").addEventListener("click", () => {
+    $("notatnikProfileEdit").style.display = "none";
+    $("notatnikProfileEditButton").style.display = "block";
+    renderProfile();
+  });
+
+  $("notatnikProfileSave").addEventListener("click", saveProfile);
+
+  $("notatnikAvatarFile").addEventListener("change", async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    $("notatnikProfileStatus").textContent = "Wgrywanie zdjęcia...";
+
+    try {
+      await uploadProfileImage(file, "avatar");
+      $("notatnikProfileStatus").textContent =
+        "Zdjęcie wgrane. Kliknij Zapisz profil.";
+    } catch (error) {
+      $("notatnikProfileStatus").textContent =
+        "Błąd zdjęcia: " + error.message;
+    }
+
+    event.target.value = "";
+  });
+
+  $("notatnikBannerFile").addEventListener("change", async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    $("notatnikProfileStatus").textContent = "Wgrywanie baneru...";
+
+    try {
+      await uploadProfileImage(file, "banner");
+      $("notatnikProfileStatus").textContent =
+        "Baner wgrany. Kliknij Zapisz profil.";
+    } catch (error) {
+      $("notatnikProfileStatus").textContent =
+        "Błąd baneru: " + error.message;
+    }
+
+    event.target.value = "";
+  });
 
   overlay.addEventListener("click", event => {
     if (event.target === overlay) closeModal();
@@ -481,6 +928,8 @@
     currentSession = session;
     currentUsername =
       session?.user?.user_metadata?.username || currentUsername;
+
+    if (!session) currentUsername = null;
 
     updateAccountButton();
   });
