@@ -3,10 +3,10 @@
   "use strict";
 
   const SUPABASE_URL =
-    "https://aeequxecqwchrsuazolu.supabase.co";
+    "https://aeequxecqwchrsuazolu.supabase.co/rest/v1/";
 
   const SUPABASE_PUBLISHABLE_KEY =
-    "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_a4Cd6G_";
+    "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_aD4Cd6G_";
 
   if (!window.supabase?.createClient) {
     console.error("Brak biblioteki Supabase. Sprawdź index.html.");
