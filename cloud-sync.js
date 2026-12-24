@@ -1,4 +1,4 @@
-
+```javascript
 (() => {
   "use strict";
 
@@ -22,6 +22,7 @@
   let syncQueue = Promise.resolve();
   let idMap = {};
   let suppressSync = false;
+  let initializationToken = 0;
 
   function storageGet(key, fallback = null) {
     try {
@@ -69,9 +70,7 @@
   function cloudIdFor(localId) {
     const key = String(localId);
 
-    if (isUuid(key)) {
-      return key;
-    }
+    if (isUuid(key)) return key;
 
     if (!idMap[key]) {
       idMap[key] = crypto.randomUUID();
@@ -83,9 +82,7 @@
 
   function localIdFor(cloudId) {
     for (const [localId, mappedCloudId] of Object.entries(idMap)) {
-      if (mappedCloudId === cloudId) {
-        return localId;
-      }
+      if (mappedCloudId === cloudId) return localId;
     }
 
     return cloudId;
@@ -96,9 +93,7 @@
   }
 
   function cloneNotes(source) {
-    return structuredClone(
-      Array.isArray(source) ? source : []
-    );
+    return structuredClone(Array.isArray(source) ? source : []);
   }
 
   function rowToNote(row) {
@@ -127,32 +122,22 @@
       );
     }
 
-    const cloudId = cloudIdFor(note.id);
-
     return {
-      id: cloudId,
+      id: cloudIdFor(note.id),
       owner_id: activeUserId,
       title: String(note.title ?? ""),
       content,
       color: String(note.color ?? "#171923"),
       list_type: String(note.listType ?? ""),
       locked: note.locked === true,
-      created_at: new Date(
-        Number(note.created) || Date.now()
-      ).toISOString(),
-      updated_at: new Date(
-        Number(note.updated) || Date.now()
-      ).toISOString()
+      created_at: new Date(Number(note.created) || Date.now()).toISOString(),
+      updated_at: new Date(Number(note.updated) || Date.now()).toISOString()
     };
   }
 
   function saveLocalBackup(userId) {
     if (!userId) return;
-
-    storageSet(
-      backupKey(userId),
-      cloneNotes(currentNotes())
-    );
+    storageSet(backupKey(userId), cloneNotes(currentNotes()));
   }
 
   function restoreLocalBackup(userId) {
@@ -169,24 +154,18 @@
   async function fetchCloudNotes(userId) {
     const { data, error } = await client
       .from("notes")
-      .select(
-        "id,owner_id,title,content,color,list_type,created_at,updated_at,locked"
-      )
+      .select("id,owner_id,title,content,color,list_type,created_at,updated_at,locked")
       .eq("owner_id", userId)
       .order("created_at", { ascending: true });
 
     if (error) throw error;
-
     return Array.isArray(data) ? data : [];
   }
 
   async function uploadNotes(list) {
-    const realNotes = list.filter(note => {
-      return !(
-        note.title === PLACEHOLDER_TITLE &&
-        !note.content
-      );
-    });
+    const realNotes = list.filter(note =>
+      !(note.title === PLACEHOLDER_TITLE && !note.content)
+    );
 
     if (!realNotes.length) return;
 
@@ -202,9 +181,13 @@
   async function initializeCloud(userId) {
     if (!userId) return;
 
+    const token = ++initializationToken;
+
     if (activeUserId && activeUserId !== userId) {
       saveLocalBackup(activeUserId);
     }
+
+    const previousOwner = localStorage.getItem(OWNER_KEY);
 
     activeUserId = userId;
     loadIdMap(userId);
@@ -214,28 +197,24 @@
     syncing = true;
 
     try {
-      const previousOwner = localStorage.getItem(OWNER_KEY);
-
       if (previousOwner && previousOwner !== userId) {
         saveLocalBackup(previousOwner);
         notes = [];
         restoreLocalBackup(userId);
       }
-      
-      // Przy pierwszym logowaniu zachowujemy dotychczasowe
-      // lokalne notatki — zostaną połączone z notatkami z chmury.
+
       localStorage.setItem(OWNER_KEY, userId);
-      }
 
       const localBeforeFetch = cloneNotes(currentNotes());
       const cloudRows = await fetchCloudNotes(userId);
 
+      if (token !== initializationToken) return;
+
       cloudRows.forEach(row => knownCloudIds.add(row.id));
 
-      const cloudNotes = cloudRows.map(rowToNote);
       const merged = new Map();
 
-      cloudNotes.forEach(note => {
+      cloudRows.map(rowToNote).forEach(note => {
         merged.set(String(note.id), note);
       });
 
@@ -243,9 +222,7 @@
         merged.set(String(note.id), normalizeNote(note));
       });
 
-      notes = Array.from(merged.values()).map(note =>
-        normalizeNote(note)
-      );
+      notes = Array.from(merged.values()).map(normalizeNote);
 
       if (!notes.length) {
         notes = [
@@ -259,13 +236,8 @@
 
       saveLocalBackup(userId);
 
-      if (typeof saveNotes === "function") {
-        saveNotes();
-      }
-
-      if (typeof renderNotes === "function") {
-        renderNotes();
-      }
+      if (typeof saveNotes === "function") saveNotes();
+      if (typeof renderNotes === "function") renderNotes();
 
       if (typeof openNote === "function" && notes.length) {
         openNote(notes[0].id);
@@ -273,17 +245,22 @@
 
       await uploadNotes(notes);
 
+      if (token !== initializationToken) return;
+
       const refreshedRows = await fetchCloudNotes(userId);
       knownCloudIds = new Set(refreshedRows.map(row => row.id));
 
       saveLocalBackup(userId);
+
       console.info("Notatnik: synchronizacja konta zakończona.");
     } catch (error) {
       console.error("Błąd inicjalizacji synchronizacji:", error);
       showSyncError(error);
     } finally {
-      syncing = false;
-      suppressSync = false;
+      if (token === initializationToken) {
+        syncing = false;
+        suppressSync = false;
+      }
     }
   }
 
@@ -293,14 +270,12 @@
     syncing = true;
 
     try {
+      const userId = activeUserId;
       const list = cloneNotes(currentNotes());
 
       const localCloudIds = new Set(
         list
-          .filter(note => !(
-            note.title === PLACEHOLDER_TITLE &&
-            !note.content
-          ))
+          .filter(note => !(note.title === PLACEHOLDER_TITLE && !note.content))
           .map(note => cloudIdFor(note.id))
       );
 
@@ -312,7 +287,7 @@
         const { error } = await client
           .from("notes")
           .delete()
-          .eq("owner_id", activeUserId)
+          .eq("owner_id", userId)
           .in("id", idsToDelete);
 
         if (error) throw error;
@@ -320,11 +295,12 @@
 
       await uploadNotes(list);
 
-      const rows = await fetchCloudNotes(activeUserId);
+      if (activeUserId !== userId) return;
+
+      const rows = await fetchCloudNotes(userId);
       knownCloudIds = new Set(rows.map(row => row.id));
 
-      saveLocalBackup(activeUserId);
-
+      saveLocalBackup(userId);
       console.info("Notatnik: synchronizacja zakończona.");
     } catch (error) {
       console.error("Błąd synchronizacji Notatnika:", error);
@@ -335,9 +311,7 @@
   }
 
   function showSyncError(error) {
-    const message =
-      error?.message ||
-      error?.details ||
+    const message = error?.message || error?.details ||
       "Nie udało się zsynchronizować notatek.";
 
     console.error("Szczegóły synchronizacji:", message);
@@ -355,13 +329,10 @@
     syncTimer = setTimeout(() => {
       syncQueue = syncQueue
         .then(() => performSync())
-        .catch(error => {
-          console.error("Kolejka synchronizacji:", error);
-        });
+        .catch(error => console.error("Kolejka synchronizacji:", error));
     }, 1200);
   }
 
-  // Kopia oryginalnego zapisu lokalnego.
   const originalSaveNotes = window.saveNotes;
 
   if (typeof originalSaveNotes === "function") {
@@ -377,16 +348,16 @@
     };
   }
 
-  // Obsługa sesji Supabase.
   client.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_OUT") {
-      if (activeUserId) {
-        saveLocalBackup(activeUserId);
-      }
+      if (activeUserId) saveLocalBackup(activeUserId);
 
+      initializationToken++;
       activeUserId = null;
       knownCloudIds.clear();
       clearTimeout(syncTimer);
+      syncing = false;
+      suppressSync = false;
       return;
     }
 
@@ -397,14 +368,11 @@
       const userId = session.user.id;
 
       if (activeUserId !== userId) {
-        setTimeout(() => {
-          initializeCloud(userId);
-        }, 0);
+        setTimeout(() => initializeCloud(userId), 0);
       }
     }
   });
 
-  // Dodatkowe sprawdzenie istniejącej sesji po uruchomieniu.
   client.auth.getSession().then(({ data, error }) => {
     if (error) {
       console.error("Nie udało się pobrać sesji:", error);
@@ -427,3 +395,4 @@
     getUserId: () => activeUserId
   };
 })();
+```
