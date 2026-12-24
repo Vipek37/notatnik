@@ -3279,3 +3279,65 @@ body[data-theme="purple"] .folder-row[data-folder-id="all"]:hover {
 .folder-row > .folder-item:hover {
   background: transparent;
 }
+
+/* ===== PREMIUM ACCOUNT BUTTON ===== */
+
+#notatnikAccountButton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+
+  padding: 10px 17px;
+  min-height: 40px;
+
+  border: 1px solid rgba(125, 137, 255, .4);
+  border-radius: 12px;
+
+  background: linear-gradient(
+    135deg,
+    #5965e9 0%,
+    #7654db 55%,
+    #925de8 100%
+  );
+
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .2px;
+
+  box-shadow:
+    0 4px 14px rgba(89, 101, 233, .22),
+    inset 0 1px 0 rgba(255,255,255,.18);
+
+  cursor: pointer;
+  transition:
+    transform .2s ease,
+    box-shadow .2s ease,
+    filter .2s ease;
+}
+
+#notatnikAccountButton::before {
+  content: "♙";
+  font-size: 17px;
+  line-height: 1;
+}
+
+#notatnikAccountButton:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.12);
+
+  box-shadow:
+    0 7px 22px rgba(89, 101, 233, .38),
+    inset 0 1px 0 rgba(255,255,255,.25);
+}
+
+#notatnikAccountButton:active {
+  transform: scale(.96);
+}
+
+#notatnikAccountButton:focus-visible {
+  outline: 2px solid #a9afff;
+  outline-offset: 3px;
+}
