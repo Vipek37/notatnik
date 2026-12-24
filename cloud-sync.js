@@ -216,11 +216,15 @@
     try {
       const previousOwner = localStorage.getItem(OWNER_KEY);
 
-      if (previousOwner !== userId) {
+      if (previousOwner && previousOwner !== userId) {
         saveLocalBackup(previousOwner);
         notes = [];
         restoreLocalBackup(userId);
-        localStorage.setItem(OWNER_KEY, userId);
+      }
+      
+      // Przy pierwszym logowaniu zachowujemy dotychczasowe
+      // lokalne notatki — zostaną połączone z notatkami z chmury.
+      localStorage.setItem(OWNER_KEY, userId);
       }
 
       const localBeforeFetch = cloneNotes(currentNotes());
