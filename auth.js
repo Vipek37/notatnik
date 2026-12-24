@@ -1,17 +1,6 @@
 
-/* =========================================
-   NOTATNIK — SYSTEM KONT
-   Rejestracja i logowanie nazwą użytkownika
-   Supabase Auth + Edge Function
-   NOWA WERSJA
-========================================= */
-
 (() => {
   "use strict";
-
-  // =========================================
-  // KONFIGURACJA
-  // =========================================
 
   const SUPABASE_URL =
     "https://aeequxecqwchrsuazolu.supabase.co";
@@ -19,725 +8,500 @@
   const SUPABASE_PUBLISHABLE_KEY =
     "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_a4Cd6G_";
 
-  const FUNCTION_NAME = "account-manager";
-
-  // =========================================
-  // KLIENT SUPABASE
-  // =========================================
-
-  if (!window.supabase) {
-    throw new Error("Nie załadowano biblioteki Supabase.");
-  }
-
-  if (window.accountClient) {
-    console.warn("System kont jest już uruchomiony.");
+  if (!window.supabase?.createClient) {
+    console.error("Brak biblioteki Supabase. Sprawdź index.html.");
     return;
   }
 
+  if (window.accountClient) return;
+
   const accountClient = window.supabase.createClient(
     SUPABASE_URL,
-    SUPABASE_PUBLISHABLE_KEY
+    SUPABASE_PUBLISHABLE_KEY,
+    {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true
+      }
+    }
   );
 
   window.accountClient = accountClient;
 
-  let currentAccount = null;
-  let accountIsBusy = false;
+  let currentSession = null;
+  let currentUsername = null;
+  let currentMode = "login";
 
-  const $ = id => document.getElementById(id);
+  const style = document.createElement("style");
 
-  // =========================================
-  // WALIDACJA
-  // =========================================
-
-  function validUsername(username) {
-    return /^[a-zA-Z0-9_]{3,20}$/.test(username);
-  }
-
-  function getUsername() {
-    return $("accountUsername").value.trim();
-  }
-
-  function getPassword() {
-    return $("accountPassword").value;
-  }
-
-  // =========================================
-  // KOMUNIKATY
-  // =========================================
-
-  function showMessage(message, type = "") {
-    const element = $("accountMessage");
-
-    if (!element) return;
-
-    element.textContent = message;
-    element.className = "account-message " + type;
-  }
-
-  function setBusy(busy) {
-    accountIsBusy = busy;
-
-    const register = $("accountRegister");
-    const login = $("accountLogin");
-    const logout = $("accountLogout");
-
-    if (register) {
-      register.disabled = busy;
-      register.textContent = busy
-        ? "CHWILKA..."
-        : "UTWÓRZ KONTO";
-    }
-
-    if (login) {
-      login.disabled = busy;
-      login.textContent = busy
-        ? "CHWILKA..."
-        : "ZALOGUJ SIĘ";
-    }
-
-    if (logout) {
-      logout.disabled = busy;
-    }
-  }
-
-  // =========================================
-  // OKNO KONTA
-  // =========================================
-
-  function openAccountModal() {
-    $("accountModal").classList.remove("account-hidden");
-  }
-
-  function closeAccountModal() {
-    $("accountModal").classList.add("account-hidden");
-  }
-
-  // =========================================
-  // WYGLĄD
-  // =========================================
-
-  const styles = document.createElement("style");
-
-  styles.textContent = `
-    #accountButton {
-      border: 1px solid var(--border);
-      background: var(--active);
-      color: var(--text);
-      padding: 9px 14px;
-      border-radius: 8px;
-      font-weight: 600;
+  style.textContent = `
+    #notatnikAccountButton {
+      border: 1px solid #343747;
+      background: #202331;
+      color: #f1f2f8;
+      border-radius: 10px;
+      padding: 9px 13px;
+      font: inherit;
       cursor: pointer;
+      transition: .2s ease;
     }
 
-    #accountButton:hover {
-      border-color: var(--accent);
+    #notatnikAccountButton:hover {
+      background: #30364d;
+      border-color: #5965e9;
     }
 
-    #accountModal {
+    #notatnikAccountOverlay {
       position: fixed;
       inset: 0;
-      z-index: 9999;
-      display: flex;
-      justify-content: center;
+      z-index: 99999;
+      display: none;
       align-items: center;
+      justify-content: center;
       padding: 20px;
       background: rgba(0,0,0,.72);
-      backdrop-filter: blur(7px);
+      backdrop-filter: blur(8px);
     }
 
-    #accountModal.account-hidden {
-      display: none;
-    }
-
-    .account-box {
-      width: 100%;
-      max-width: 420px;
-      padding: 28px;
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      background: var(--sidebar);
-      color: var(--text);
-      box-shadow: 0 25px 80px rgba(0,0,0,.4);
-    }
-
-    .account-heading {
+    #notatnikAccountOverlay.visible {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 22px;
     }
 
-    .account-heading h2 {
-      margin: 0;
+    #notatnikAccountModal {
+      width: min(420px, 100%);
+      padding: 25px;
+      border: 1px solid #343747;
+      border-radius: 18px;
+      background: #171923;
+      color: #f1f2f8;
+      box-shadow: 0 25px 80px rgba(0,0,0,.45);
+      font-family: inherit;
+    }
+
+    #notatnikAccountModal h2 {
+      margin: 0 0 8px;
       font-size: 23px;
     }
 
-    .account-close {
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      font-size: 22px;
-      cursor: pointer;
+    #notatnikAccountDescription {
+      color: #9da2b5;
+      margin: 0 0 22px;
+      font-size: 14px;
     }
 
-    .account-subtitle {
-      color: var(--muted);
+    #notatnikAccountModal label {
+      display: block;
+      margin: 14px 0 7px;
+      color: #c9ccda;
       font-size: 13px;
-      margin: 8px 0 22px;
     }
 
-    .account-field {
-      display: block;
-      margin-bottom: 15px;
-    }
-
-    .account-field span {
-      display: block;
-      margin-bottom: 7px;
-      font-size: 12px;
-      color: var(--muted);
-    }
-
-    .account-field input {
-      width: 100%;
+    #notatnikAccountModal input {
       box-sizing: border-box;
-      padding: 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      outline: none;
-      background: var(--panel);
-      color: var(--text);
-    }
-
-    .account-field input:focus {
-      border-color: var(--accent);
-    }
-
-    .account-primary,
-    .account-secondary,
-    .account-logout {
       width: 100%;
-      padding: 12px;
-      border: 0;
-      border-radius: 8px;
-      cursor: pointer;
-      font-weight: 700;
-    }
-
-    .account-primary {
-      background: var(--accent);
+      padding: 12px 13px;
+      border: 1px solid #343747;
+      border-radius: 9px;
+      outline: none;
+      background: #101116;
       color: white;
-      margin-top: 5px;
+      font: inherit;
     }
 
-    .account-primary:hover {
-      background: var(--accent-hover);
+    #notatnikAccountModal input:focus {
+      border-color: #5965e9;
+      box-shadow: 0 0 0 3px rgba(89,101,233,.15);
     }
 
-    .account-secondary {
-      margin-top: 10px;
-      background: var(--active);
-      color: var(--text);
-    }
-
-    .account-logout {
-      margin-top: 12px;
-      background: rgba(228,107,117,.15);
-      color: #e46b75;
-    }
-
-    .account-message {
+    #notatnikAccountMessage {
       min-height: 20px;
-      margin-top: 14px;
-      font-size: 12px;
+      margin: 14px 0;
+      color: #ff8585;
+      font-size: 13px;
       line-height: 1.5;
-      color: var(--muted);
       overflow-wrap: anywhere;
     }
 
-    .account-message.error {
-      color: #ff8585;
+    #notatnikAccountSubmit {
+      width: 100%;
+      padding: 12px;
+      border: 0;
+      border-radius: 9px;
+      background: #5965e9;
+      color: white;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
     }
 
-    .account-message.success {
-      color: #80d6ad;
+    #notatnikAccountSubmit:hover {
+      background: #6975f5;
     }
 
-    .account-user {
-      padding: 14px;
-      margin-bottom: 16px;
-      border-radius: 10px;
-      background: var(--active);
+    #notatnikAccountSubmit:disabled {
+      opacity: .6;
+      cursor: wait;
     }
 
-    .account-user strong {
+    #notatnikAccountSwitch,
+    #notatnikAccountLogout,
+    #notatnikAccountClose {
+      border: 0;
+      background: transparent;
+      color: #aab1ff;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    #notatnikAccountSwitch {
       display: block;
-      font-size: 18px;
+      margin: 16px auto 0;
     }
 
-    .account-user small {
-      color: var(--muted);
+    #notatnikAccountClose {
+      float: right;
+      color: #a0a4b5;
+      font-size: 22px;
+    }
+
+    #notatnikAccountLogout {
+      display: none;
+      margin-top: 15px;
+      color: #ff9292;
     }
   `;
 
-  document.head.appendChild(styles);
+  document.head.appendChild(style);
 
-  // =========================================
-  // INTERFEJS
-  // =========================================
+  const overlay = document.createElement("div");
+  overlay.id = "notatnikAccountOverlay";
 
-  const topbar = document.querySelector(".topbar");
+  overlay.innerHTML = `
+    <section id="notatnikAccountModal">
+      <button id="notatnikAccountClose" type="button" aria-label="Zamknij">×</button>
 
-  if (!topbar) {
-    throw new Error("Nie znaleziono elementu .topbar.");
+      <h2 id="notatnikAccountTitle">Logowanie</h2>
+      <p id="notatnikAccountDescription">
+        Zaloguj się do swojego Notatnika.
+      </p>
+
+      <form id="notatnikAccountForm">
+        <label for="notatnikAccountUsername">Nazwa użytkownika</label>
+        <input
+          id="notatnikAccountUsername"
+          type="text"
+          minlength="3"
+          maxlength="20"
+          autocomplete="username"
+          required
+        >
+
+        <label for="notatnikAccountPassword">Hasło</label>
+        <input
+          id="notatnikAccountPassword"
+          type="password"
+          minlength="8"
+          maxlength="128"
+          autocomplete="current-password"
+          required
+        >
+
+        <div id="notatnikAccountMessage" role="status"></div>
+
+        <button id="notatnikAccountSubmit" type="submit">
+          Zaloguj się
+        </button>
+      </form>
+
+      <button id="notatnikAccountSwitch" type="button">
+        Nie masz konta? Zarejestruj się
+      </button>
+
+      <button id="notatnikAccountLogout" type="button">
+        Wyloguj się
+      </button>
+    </section>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const $ = id => document.getElementById(id);
+
+  function setMessage(message, success = false) {
+    const element = $("notatnikAccountMessage");
+    element.textContent = message || "";
+    element.style.color = success ? "#8de0a5" : "#ff8585";
   }
 
-  const accountButton = document.createElement("button");
+  function openModal() {
+    overlay.classList.add("visible");
+    setMessage("");
 
-  accountButton.id = "accountButton";
-  accountButton.type = "button";
-  accountButton.textContent = "👤 Konto";
+    if (currentSession) {
+      $("notatnikAccountTitle").textContent = "Twoje konto";
+      $("notatnikAccountDescription").textContent =
+        `Zalogowano jako ${currentUsername || "użytkownik"}.`;
 
-  topbar.appendChild(accountButton);
-
-  const accountModal = document.createElement("div");
-
-  accountModal.id = "accountModal";
-  accountModal.className = "account-hidden";
-
-  accountModal.innerHTML = `
-    <div class="account-box">
-
-      <div class="account-heading">
-        <h2>👤 Twoje konto</h2>
-
-        <button
-          class="account-close"
-          id="accountClose"
-          type="button"
-        >✕</button>
-      </div>
-
-      <div id="accountForm">
-
-        <p class="account-subtitle">
-          Zaloguj się lub utwórz konto Notatnika.
-        </p>
-
-        <label class="account-field">
-          <span>Nazwa użytkownika</span>
-
-          <input
-            id="accountUsername"
-            type="text"
-            maxlength="20"
-            placeholder="Twoja nazwa"
-            autocomplete="username"
-          >
-        </label>
-
-        <label class="account-field">
-          <span>Hasło</span>
-
-          <input
-            id="accountPassword"
-            type="password"
-            placeholder="Minimum 8 znaków"
-            autocomplete="current-password"
-          >
-        </label>
-
-        <button
-          class="account-primary"
-          id="accountRegister"
-          type="button"
-        >
-          UTWÓRZ KONTO
-        </button>
-
-        <button
-          class="account-secondary"
-          id="accountLogin"
-          type="button"
-        >
-          ZALOGUJ SIĘ
-        </button>
-
-        <div
-          class="account-message"
-          id="accountMessage"
-          aria-live="polite"
-        ></div>
-
-      </div>
-
-      <div id="accountLogged" hidden>
-
-        <div class="account-user">
-          <strong id="accountLoggedName"></strong>
-          <small>Zalogowano do Notatnika</small>
-        </div>
-
-        <p class="account-subtitle">
-          Twoje konto jest aktywne.
-        </p>
-
-        <button
-          class="account-logout"
-          id="accountLogout"
-          type="button"
-        >
-          WYLOGUJ SIĘ
-        </button>
-
-      </div>
-
-    </div>
-  `;
-
-  document.body.appendChild(accountModal);
-
-  // =========================================
-  // OBSŁUGA OKNA
-  // =========================================
-
-  accountButton.addEventListener(
-    "click",
-    openAccountModal
-  );
-
-  $("accountClose").addEventListener(
-    "click",
-    closeAccountModal
-  );
-
-  accountModal.addEventListener("click", event => {
-    if (event.target === accountModal) {
-      closeAccountModal();
+      $("notatnikAccountForm").style.display = "none";
+      $("notatnikAccountSwitch").style.display = "none";
+      $("notatnikAccountLogout").style.display = "block";
+    } else {
+      updateMode();
     }
-  });
+  }
 
-  document.addEventListener("keydown", event => {
-    if (
-      event.key === "Escape" &&
-      !accountModal.classList.contains("account-hidden")
-    ) {
-      closeAccountModal();
+  function closeModal() {
+    overlay.classList.remove("visible");
+  }
+
+  function updateMode() {
+    const register = currentMode === "register";
+
+    $("notatnikAccountTitle").textContent =
+      register ? "Utwórz konto" : "Logowanie";
+
+    $("notatnikAccountDescription").textContent =
+      register
+        ? "Utwórz konto, aby korzystać z synchronizacji."
+        : "Zaloguj się do swojego Notatnika.";
+
+    $("notatnikAccountSubmit").textContent =
+      register ? "Utwórz konto" : "Zaloguj się";
+
+    $("notatnikAccountSwitch").textContent =
+      register
+        ? "Masz już konto? Zaloguj się"
+        : "Nie masz konta? Zarejestruj się";
+
+    $("notatnikAccountPassword").autocomplete =
+      register ? "new-password" : "current-password";
+
+    $("notatnikAccountForm").style.display = "block";
+    $("notatnikAccountSwitch").style.display = "block";
+    $("notatnikAccountLogout").style.display = "none";
+  }
+
+  async function readFunctionError(error) {
+    let message = error?.message || "Nie udało się połączyć z serwerem.";
+
+    try {
+      const context = error?.context;
+
+      if (context) {
+        let response = context;
+
+        if (typeof context.clone === "function") {
+          response = context.clone();
+        }
+
+        if (typeof response.json === "function") {
+          const body = await response.json();
+
+          if (body?.error) message = body.error;
+          else if (body?.message) message = body.message;
+        } else if (typeof response.text === "function") {
+          const text = await response.text();
+
+          if (text) {
+            try {
+              const body = JSON.parse(text);
+              message = body.error || body.message || text;
+            } catch {
+              message = text;
+            }
+          }
+        }
+      }
+    } catch (parseError) {
+      console.warn("Nie udało się odczytać błędu funkcji:", parseError);
     }
-  });
 
-  // =========================================
-  // KOMUNIKACJA Z EDGE FUNCTION
-  // =========================================
+    return message;
+  }
 
   async function callAccountFunction(body) {
-    const { data, error } =
-      await accountClient.functions.invoke(
-        FUNCTION_NAME,
-        { body }
-      );
+    const { data, error } = await accountClient.functions.invoke(
+      "account-manager",
+      { body }
+    );
 
     if (error) {
-      let message = error.message;
-
-      try {
-        if (error.context instanceof Response) {
-          const details = await error.context.clone().json();
-          message = details.error || message;
-        }
-      } catch (_) {
-        // Pozostawiamy oryginalny komunikat.
-      }
-
-      throw new Error(
-        message || "Błąd połączenia z serwerem."
-      );
+      throw new Error(await readFunctionError(error));
     }
 
-    if (!data || !data.success) {
-      throw new Error(
-        data?.error || "Operacja nie powiodła się."
-      );
+    if (!data) {
+      throw new Error("Serwer nie zwrócił odpowiedzi.");
+    }
+
+    if (!data.success) {
+      throw new Error(data.error || "Operacja nie powiodła się.");
     }
 
     return data;
   }
 
-  // =========================================
-  // ZAPISANIE SESJI Z EDGE FUNCTION
-  // =========================================
+  async function handleSubmit(event) {
+    event.preventDefault();
 
-  async function applyReturnedSession(result) {
-    if (
-      !result.session ||
-      !result.session.access_token ||
-      !result.session.refresh_token
-    ) {
-      throw new Error(
-        "Serwer nie zwrócił sesji logowania. Wymagana jest aktualizacja funkcji account-manager."
-      );
-    }
+    const username = $("notatnikAccountUsername").value.trim();
+    const password = $("notatnikAccountPassword").value;
 
-    const { data, error } =
-      await accountClient.auth.setSession({
-        access_token: result.session.access_token,
-        refresh_token: result.session.refresh_token
-      });
-
-    if (error) {
-      throw error;
-    }
-
-    if (!data.user) {
-      throw new Error(
-        "Nie udało się odczytać danych konta."
-      );
-    }
-
-    currentAccount = data.user;
-
-    updateAccountInterface();
-
-    return data.user;
-  }
-
-  // =========================================
-  // AKTUALIZACJA INTERFEJSU
-  // =========================================
-
-  function updateAccountInterface() {
-    const form = $("accountForm");
-    const logged = $("accountLogged");
-
-    if (currentAccount) {
-      form.hidden = true;
-      logged.hidden = false;
-
-      const username =
-        currentAccount.user_metadata?.username ||
-        "Użytkownik";
-
-      $("accountLoggedName").textContent = username;
-      accountButton.textContent = "👤 " + username;
-    } else {
-      form.hidden = false;
-      logged.hidden = true;
-      accountButton.textContent = "👤 Konto";
-    }
-  }
-
-  // =========================================
-  // REJESTRACJA
-  // =========================================
-
-  async function registerAccount() {
-    if (accountIsBusy) return;
-
-    const username = getUsername();
-    const password = getPassword();
-
-    if (!validUsername(username)) {
-      showMessage(
-        "Nazwa musi mieć 3–20 znaków: litery, cyfry lub _.",
-        "error"
-      );
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+      setMessage("Nazwa musi mieć 3–20 znaków: litery, cyfry lub _.");
       return;
     }
 
     if (password.length < 8 || password.length > 128) {
-      showMessage(
-        "Hasło musi mieć od 8 do 128 znaków.",
-        "error"
-      );
+      setMessage("Hasło musi mieć od 8 do 128 znaków.");
       return;
     }
 
-    setBusy(true);
-    showMessage("Tworzenie konta...");
+    const button = $("notatnikAccountSubmit");
+    button.disabled = true;
+    button.textContent = "Proszę czekać…";
+    setMessage("");
 
     try {
+      const action = currentMode === "register"
+        ? "register"
+        : "login";
+
       const result = await callAccountFunction({
-        action: "register",
+        action,
         username,
         password
       });
 
-      await applyReturnedSession(result);
+      if (!result.session?.access_token || !result.session?.refresh_token) {
+        throw new Error("Serwer nie zwrócił prawidłowej sesji.");
+      }
 
-      $("accountPassword").value = "";
-
-      showMessage(
-        "Konto utworzone! Zalogowano.",
-        "success"
-      );
-
-    } catch (error) {
-      console.error("Rejestracja konta:", error);
-
-      showMessage(
-        error.message || "Nie udało się utworzyć konta.",
-        "error"
-      );
-
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // =========================================
-  // LOGOWANIE
-  // =========================================
-
-  async function loginAccount() {
-    if (accountIsBusy) return;
-
-    const username = getUsername();
-    const password = getPassword();
-
-    if (!validUsername(username)) {
-      showMessage(
-        "Nieprawidłowa nazwa użytkownika.",
-        "error"
-      );
-      return;
-    }
-
-    if (!password) {
-      showMessage("Wpisz hasło.", "error");
-      return;
-    }
-
-    setBusy(true);
-    showMessage("Logowanie...");
-
-    try {
-      const result = await callAccountFunction({
-        action: "login",
-        username,
-        password
+      const { data, error } = await accountClient.auth.setSession({
+        access_token: result.session.access_token,
+        refresh_token: result.session.refresh_token
       });
 
-      await applyReturnedSession(result);
+      if (error) throw error;
 
-      $("accountPassword").value = "";
+      currentSession = data.session;
+      currentUsername = result.username || username;
 
-      showMessage(
-        "Zalogowano pomyślnie!",
-        "success"
+      setMessage(
+        action === "register"
+          ? "Konto zostało utworzone."
+          : "Zalogowano pomyślnie.",
+        true
       );
 
+      updateAccountButton();
+
+      setTimeout(closeModal, 500);
     } catch (error) {
-      console.error("Logowanie konta:", error);
-
-      showMessage(
-        error.message || "Nieprawidłowa nazwa użytkownika lub hasło.",
-        "error"
-      );
-
+      console.error("Błąd konta:", error);
+      setMessage(error.message || "Wystąpił nieznany błąd.");
     } finally {
-      setBusy(false);
+      button.disabled = false;
+      button.textContent =
+        currentMode === "register"
+          ? "Utwórz konto"
+          : "Zaloguj się";
     }
   }
 
-  // =========================================
-  // WYLOGOWANIE
-  // =========================================
+  async function logout() {
+    const { error } = await accountClient.auth.signOut();
 
-  async function logoutAccount() {
-    if (accountIsBusy) return;
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
 
-    setBusy(true);
+    currentSession = null;
+    currentUsername = null;
+    updateAccountButton();
+    closeModal();
+  }
 
-    try {
-      const { error } =
-        await accountClient.auth.signOut();
+  function updateAccountButton() {
+    const button = $("notatnikAccountButton");
+    if (!button) return;
 
-      if (error) {
-        throw error;
-      }
+    button.textContent = currentSession
+      ? `Konto: ${currentUsername || "zalogowano"}`
+      : "Konto";
+  }
 
-      currentAccount = null;
-      updateAccountInterface();
+  function createAccountButton() {
+    const button = document.createElement("button");
 
-      showMessage("Wylogowano.", "success");
+    button.id = "notatnikAccountButton";
+    button.type = "button";
+    button.textContent = "Konto";
+    button.addEventListener("click", openModal);
 
-    } catch (error) {
-      console.error("Wylogowanie:", error);
+    const topbar =
+      document.querySelector(".topbar") ||
+      document.querySelector("header");
 
-      showMessage(
-        error.message || "Nie udało się wylogować.",
-        "error"
-      );
-
-    } finally {
-      setBusy(false);
+    if (topbar) {
+      topbar.appendChild(button);
+    } else {
+      document.body.appendChild(button);
     }
   }
 
-  // =========================================
-  // PRZYCISKI
-  // =========================================
+  $("notatnikAccountForm").addEventListener(
+    "submit",
+    handleSubmit
+  );
 
-  $("accountRegister").addEventListener(
+  $("notatnikAccountSwitch").addEventListener("click", () => {
+    currentMode =
+      currentMode === "login" ? "register" : "login";
+
+    setMessage("");
+    updateMode();
+  });
+
+  $("notatnikAccountClose").addEventListener(
     "click",
-    registerAccount
+    closeModal
   );
 
-  $("accountLogin").addEventListener(
+  $("notatnikAccountLogout").addEventListener(
     "click",
-    loginAccount
+    logout
   );
 
-  $("accountLogout").addEventListener(
-    "click",
-    logoutAccount
-  );
+  overlay.addEventListener("click", event => {
+    if (event.target === overlay) closeModal();
+  });
 
-  // =========================================
-  // OBSŁUGA SESJI
-  // =========================================
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") closeModal();
+  });
 
-  accountClient.auth.onAuthStateChange(
-    (event, session) => {
-      if (event === "SIGNED_OUT") {
-        currentAccount = null;
-        updateAccountInterface();
-      }
+  createAccountButton();
 
-      if (
-        (
-          event === "SIGNED_IN" ||
-          event === "INITIAL_SESSION" ||
-          event === "TOKEN_REFRESHED"
-        ) &&
-        session?.user
-      ) {
-        currentAccount = session.user;
-        updateAccountInterface();
-      }
-    }
-  );
-
-  // =========================================
-  // URUCHOMIENIE
-  // =========================================
-
-  async function initAccount() {
-    const { data, error } =
-      await accountClient.auth.getSession();
-
+  accountClient.auth.getSession().then(({ data, error }) => {
     if (error) {
       console.error("Błąd odczytu sesji:", error);
       return;
     }
 
-    if (data.session?.user) {
-      currentAccount = data.session.user;
-      updateAccountInterface();
-    }
-  }
+    currentSession = data.session;
+    currentUsername =
+      data.session?.user?.user_metadata?.username || null;
 
-  initAccount();
+    updateAccountButton();
+  });
 
+  accountClient.auth.onAuthStateChange((_event, session) => {
+    currentSession = session;
+    currentUsername =
+      session?.user?.user_metadata?.username || currentUsername;
+
+    updateAccountButton();
+  });
 })();
