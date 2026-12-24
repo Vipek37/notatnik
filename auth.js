@@ -3,12 +3,15 @@
    NOTATNIK — SYSTEM KONT
    Rejestracja i logowanie nazwą użytkownika
    Supabase Auth + Edge Function
+   NOWA WERSJA
 ========================================= */
 
 (() => {
   "use strict";
 
-  /* KONFIGURACJA */
+  // =========================================
+  // KONFIGURACJA
+  // =========================================
 
   const SUPABASE_URL =
     "https://aeequxecqwchrsuazolu.supabase.co";
@@ -18,7 +21,9 @@
 
   const FUNCTION_NAME = "account-manager";
 
-  /* KLIENT SUPABASE */
+  // =========================================
+  // KLIENT SUPABASE
+  // =========================================
 
   if (!window.supabase) {
     throw new Error("Nie załadowano biblioteki Supabase.");
@@ -41,7 +46,9 @@
 
   const $ = id => document.getElementById(id);
 
-  /* WALIDACJA */
+  // =========================================
+  // WALIDACJA
+  // =========================================
 
   function validUsername(username) {
     return /^[a-zA-Z0-9_]{3,20}$/.test(username);
@@ -55,7 +62,9 @@
     return $("accountPassword").value;
   }
 
-  /* KOMUNIKATY */
+  // =========================================
+  // KOMUNIKATY
+  // =========================================
 
   function showMessage(message, type = "") {
     const element = $("accountMessage");
@@ -71,6 +80,7 @@
 
     const register = $("accountRegister");
     const login = $("accountLogin");
+    const logout = $("accountLogout");
 
     if (register) {
       register.disabled = busy;
@@ -85,9 +95,15 @@
         ? "CHWILKA..."
         : "ZALOGUJ SIĘ";
     }
+
+    if (logout) {
+      logout.disabled = busy;
+    }
   }
 
-  /* OKNO KONTA */
+  // =========================================
+  // OKNO KONTA
+  // =========================================
 
   function openAccountModal() {
     $("accountModal").classList.remove("account-hidden");
@@ -97,7 +113,9 @@
     $("accountModal").classList.add("account-hidden");
   }
 
-  /* WYGLĄD */
+  // =========================================
+  // WYGLĄD
+  // =========================================
 
   const styles = document.createElement("style");
 
@@ -265,7 +283,9 @@
 
   document.head.appendChild(styles);
 
-  /* INTERFEJS */
+  // =========================================
+  // INTERFEJS
+  // =========================================
 
   const topbar = document.querySelector(".topbar");
 
@@ -291,6 +311,7 @@
 
       <div class="account-heading">
         <h2>👤 Twoje konto</h2>
+
         <button
           class="account-close"
           id="accountClose"
@@ -306,6 +327,7 @@
 
         <label class="account-field">
           <span>Nazwa użytkownika</span>
+
           <input
             id="accountUsername"
             type="text"
@@ -317,6 +339,7 @@
 
         <label class="account-field">
           <span>Hasło</span>
+
           <input
             id="accountPassword"
             type="password"
@@ -375,9 +398,14 @@
 
   document.body.appendChild(accountModal);
 
-  /* OBSŁUGA OKNA */
+  // =========================================
+  // OBSŁUGA OKNA
+  // =========================================
 
-  accountButton.addEventListener("click", openAccountModal);
+  accountButton.addEventListener(
+    "click",
+    openAccountModal
+  );
 
   $("accountClose").addEventListener(
     "click",
@@ -399,7 +427,9 @@
     }
   });
 
-  /* KOMUNIKACJA Z EDGE FUNCTION */
+  // =========================================
+  // KOMUNIKACJA Z EDGE FUNCTION
+  // =========================================
 
   async function callAccountFunction(body) {
     const { data, error } =
@@ -434,7 +464,47 @@
     return data;
   }
 
-  /* AKTUALIZACJA INTERFEJSU */
+  // =========================================
+  // ZAPISANIE SESJI Z EDGE FUNCTION
+  // =========================================
+
+  async function applyReturnedSession(result) {
+    if (
+      !result.session ||
+      !result.session.access_token ||
+      !result.session.refresh_token
+    ) {
+      throw new Error(
+        "Serwer nie zwrócił sesji logowania. Wymagana jest aktualizacja funkcji account-manager."
+      );
+    }
+
+    const { data, error } =
+      await accountClient.auth.setSession({
+        access_token: result.session.access_token,
+        refresh_token: result.session.refresh_token
+      });
+
+    if (error) {
+      throw error;
+    }
+
+    if (!data.user) {
+      throw new Error(
+        "Nie udało się odczytać danych konta."
+      );
+    }
+
+    currentAccount = data.user;
+
+    updateAccountInterface();
+
+    return data.user;
+  }
+
+  // =========================================
+  // AKTUALIZACJA INTERFEJSU
+  // =========================================
 
   function updateAccountInterface() {
     const form = $("accountForm");
@@ -457,7 +527,9 @@
     }
   }
 
-  /* REJESTRACJA */
+  // =========================================
+  // REJESTRACJA
+  // =========================================
 
   async function registerAccount() {
     if (accountIsBusy) return;
@@ -473,9 +545,9 @@
       return;
     }
 
-    if (password.length < 8) {
+    if (password.length < 8 || password.length > 128) {
       showMessage(
-        "Hasło musi mieć minimum 8 znaków.",
+        "Hasło musi mieć od 8 do 128 znaków.",
         "error"
       );
       return;
@@ -491,16 +563,7 @@
         password
       });
 
-      const { data, error } =
-        await accountClient.auth.signInWithPassword({
-          email: result.loginEmail,
-          password
-        });
-
-      if (error) throw error;
-
-      currentAccount = data.user;
-      updateAccountInterface();
+      await applyReturnedSession(result);
 
       $("accountPassword").value = "";
 
@@ -522,7 +585,9 @@
     }
   }
 
-  /* LOGOWANIE */
+  // =========================================
+  // LOGOWANIE
+  // =========================================
 
   async function loginAccount() {
     if (accountIsBusy) return;
@@ -549,19 +614,11 @@
     try {
       const result = await callAccountFunction({
         action: "login",
-        username
+        username,
+        password
       });
 
-      const { data, error } =
-        await accountClient.auth.signInWithPassword({
-          email: result.loginEmail,
-          password
-        });
-
-      if (error) throw error;
-
-      currentAccount = data.user;
-      updateAccountInterface();
+      await applyReturnedSession(result);
 
       $("accountPassword").value = "";
 
@@ -574,7 +631,7 @@
       console.error("Logowanie konta:", error);
 
       showMessage(
-        "Nieprawidłowa nazwa użytkownika lub hasło.",
+        error.message || "Nieprawidłowa nazwa użytkownika lub hasło.",
         "error"
       );
 
@@ -583,7 +640,9 @@
     }
   }
 
-  /* WYLOGOWANIE */
+  // =========================================
+  // WYLOGOWANIE
+  // =========================================
 
   async function logoutAccount() {
     if (accountIsBusy) return;
@@ -591,9 +650,12 @@
     setBusy(true);
 
     try {
-      const { error } = await accountClient.auth.signOut();
+      const { error } =
+        await accountClient.auth.signOut();
 
-      if (error) throw error;
+      if (error) {
+        throw error;
+      }
 
       currentAccount = null;
       updateAccountInterface();
@@ -613,7 +675,9 @@
     }
   }
 
-  /* PRZYCISKI */
+  // =========================================
+  // PRZYCISKI
+  // =========================================
 
   $("accountRegister").addEventListener(
     "click",
@@ -630,7 +694,9 @@
     logoutAccount
   );
 
-  /* OBSŁUGA SESJI */
+  // =========================================
+  // OBSŁUGA SESJI
+  // =========================================
 
   accountClient.auth.onAuthStateChange(
     (event, session) => {
@@ -640,7 +706,11 @@
       }
 
       if (
-        (event === "SIGNED_IN" || event === "INITIAL_SESSION") &&
+        (
+          event === "SIGNED_IN" ||
+          event === "INITIAL_SESSION" ||
+          event === "TOKEN_REFRESHED"
+        ) &&
         session?.user
       ) {
         currentAccount = session.user;
@@ -649,7 +719,9 @@
     }
   );
 
-  /* URUCHOMIENIE */
+  // =========================================
+  // URUCHOMIENIE
+  // =========================================
 
   async function initAccount() {
     const { data, error } =
