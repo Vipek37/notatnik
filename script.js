@@ -1,32 +1,83 @@
+/* ============================================================
+   NOTATNIK — GŁÓWNY SILNIK
+   Wersja rozbudowana
+   ============================================================ */
+
+"use strict";
+
+/* ============================================================
+   1. KONFIGURACJA
+   ============================================================ */
 
 const STORAGE_KEY = "notatnik_notes";
 const TRASH_KEY = "notatnik_trash";
 const SETTINGS_KEY = "notatnik_settings";
+const FOLDERS_KEY = "notatnik_folders";
+
+let folders = JSON.parse(
+  localStorage.getItem(FOLDERS_KEY) || "[]"
+);
+
+let activeFolderId = "all";
 
 const $ = id => document.getElementById(id);
 
-let notes = [];
-let trash = [];
-let activeNoteId = null;
-let currentView = "notes";
-let activeListType = "";
-let selectedTrashIds = new Set();
-let savedRange = null;
-let modalAction = null;
-let saveTimer = null;
-let selectedImage = null;
-let imageDrag = null;
-let pendingImportNoteId = null;
-
 const HISTORY_LIMIT = 100;
 const HISTORY_DELAY = 500;
-const noteHistories = new Map();
-
-let settings = { theme: "dark", editorWidth: 850 };
+const MAX_IMAGE_SIZE = 1600;
+const MAX_IMAGE_WIDTH = 900;
+const MIN_IMAGE_WIDTH = 80;
+const MAX_IMPORT_SIZE = 25 * 1024 * 1024;
+const MAX_IMPORTED_NOTES = 500;
 
 const DEFAULT_SETTINGS = {
   theme: "dark",
-  editorWidth: 850
+  editorWidth: 850,
+  animations: true,
+  autosave: true,
+  autosaveDelay: 500,
+  confirmDelete: true,
+  showDates: true,
+  compactSidebar: false,
+  fontSize: 15,
+  lineHeight: 1.6
+};
+
+const DEFAULT_NOTE_COLOR = "#171923";
+
+const NOTE_COLORS = {
+  basic: [
+    "#171923", "#202433", "#292D3E",
+    "#34394D", "#41475C", "#52596F"
+  ],
+  red: [
+    "#3D2028", "#572630", "#71313B",
+    "#873E4C", "#A34D60", "#BD6377"
+  ],
+  orange: [
+    "#493020", "#633D24", "#80502A",
+    "#9D6531", "#B9823C", "#D29B4D"
+  ],
+  yellow: [
+    "#48401F", "#625525", "#7C6A2D",
+    "#97813A", "#B49B4B", "#D0B65F"
+  ],
+  green: [
+    "#203B31", "#28513E", "#32694D",
+    "#3D815E", "#4A9A70", "#60B486"
+  ],
+  blue: [
+    "#202E49", "#263D60", "#304F79",
+    "#3A6394", "#4778B0", "#5A91CC"
+  ],
+  purple: [
+    "#322442", "#45305C", "#594078",
+    "#705197", "#8766B4", "#A080CE"
+  ],
+  pink: [
+    "#48283D", "#62334F", "#7C4164",
+    "#985078", "#B66191", "#D47BA9"
+  ]
 };
 
 const listButtons = {
@@ -36,29 +87,700 @@ const listButtons = {
   subpoint: $("subpointButton")
 };
 
+/* ============================================================
+   2. STAN APLIKACJI
+   ============================================================ */
+
+let notes = [];
+let trash = [];
+
+let activeNoteId = null;
+let currentView = "notes";
+let activeListType = "";
+
+let selectedTrashIds = new Set();
+let selectedImage = null;
+let imageDrag = null;
+
+let savedRange = null;
+let modalAction = null;
+let saveTimer = null;
+let pendingImportNoteId = null;
+
+let settings = { ...DEFAULT_SETTINGS };
+
+const noteHistories = new Map();
+
+let appInitialized = false;
+let searchTimer = null;
+let lastSavedSnapshot = null;
+let searchMatches = [];
+let searchMatchIndex = 0;
+let currentSearchQuery = "";
+
+/* ============================================================
+   3. NARZĘDZIA
+   ============================================================ */
+
 function makeId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+  return (
+    Date.now().toString(36) +
+    Math.random().toString(36).slice(2)
+  );
 }
 
-function normalizeNote(note) {
-  return {
-    id: note.id || makeId(),
-    title: note.title || "",
-    content: note.content || "",
-    color: note.color || "#171923",
-    listType: note.listType || "",
-    created: note.created || Date.now(),
-    updated: note.updated || Date.now()
+function safeElement(id) {
+  return document.getElementById(id);
+}
+
+function safeText(value) {
+  return String(value ?? "");
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function isValidColor(color) {
+  return (
+    typeof color === "string" &&
+    CSS.supports("color", color)
+  );
+}
+
+function normalizeColor(color) {
+  if (!isValidColor(color)) {
+    return DEFAULT_NOTE_COLOR;
+  }
+
+  return color.trim();
+}
+
+function escapeHTML(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function debounce(callback, delay = 300) {
+  let timer;
+
+  return (...args) => {
+    clearTimeout(timer);
+
+    timer = setTimeout(() => {
+      callback(...args);
+    }, delay);
   };
 }
 
-/* HISTORIA */
+function formatDate(timestamp) {
+  return new Date(timestamp).toLocaleDateString("pl-PL", {
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+}
+
+function formatDateTime(timestamp) {
+  return new Date(timestamp).toLocaleString("pl-PL", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+function getTimestamp() {
+  return Date.now();
+}
+
+function saveFolders() {
+  localStorage.setItem(
+    FOLDERS_KEY,
+    JSON.stringify(folders)
+  );
+}
+
+function createFolder(name) {
+  const folder = {
+    id: crypto.randomUUID(),
+    name: name.trim(),
+    color: "#8b5cf6",
+    createdAt: Date.now()
+  };
+
+  if (!folder.name) return;
+
+  folders.push(folder);
+  saveFolders();
+  renderFolders();
+}
+
+function deleteFolder(id) {
+  folders = folders.filter(
+    folder => folder.id !== id
+  );
+
+  notes.forEach(note => {
+    if (note.folderId === id) {
+      note.folderId = null;
+    }
+  });
+
+  saveFolders();
+  saveStorage();
+  renderFolders();
+  renderNotes();
+}
+
+function renameFolder(id, newName) {
+  const folder = folders.find(
+    folder => folder.id === id
+  );
+
+  if (!folder || !newName.trim()) return;
+
+  folder.name = newName.trim();
+
+  saveFolders();
+  renderFolders();
+}
+
+function selectFolder(id) {
+  activeFolderId = id;
+  renderFolders();
+  renderNotes();
+}
+
+function moveNoteToFolder(noteId, folderId) {
+  const note = notes.find(n => n.id === noteId);
+
+  if (!note) return;
+
+  note.folderId = folderId === "all"
+    ? null
+    : folderId;
+
+  note.updated = Date.now();
+
+  saveNotes();
+  renderNotes();
+
+  setSaveStatus("Notatka przeniesiona do folderu 📁");
+}
+
+
+
+function renderFolders() {
+  const container = $("foldersList");
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  // WSZYSTKIE NOTATKI
+  const allWrapper = document.createElement("div");
+  allWrapper.className = "folder-row";
+
+  const allButton = document.createElement("button");
+  allButton.type = "button";
+  allButton.className = "folder-item";
+  allButton.dataset.folderId = "all";
+
+  if (activeFolderId === "all") {
+    allWrapper.classList.add("active");
+    allButton.classList.add("active");
+  }
+
+  allButton.innerHTML = `
+    <span class="folder-icon">▦</span>
+    <span class="folder-name">Wszystkie notatki</span>
+  `;
+
+  allButton.addEventListener("click", () => {
+    selectFolder("all");
+  });
+
+  allWrapper.appendChild(allButton);
+  container.appendChild(allWrapper);
+
+  // POZOSTAŁE FOLDERY
+  folders.forEach(folder => {
+    const wrapper = document.createElement("div");
+    wrapper.className = "folder-row";
+
+    if (activeFolderId === folder.id) {
+      wrapper.classList.add("active");
+    }
+
+    const selectButton = document.createElement("button");
+    selectButton.type = "button";
+    selectButton.className = "folder-item";
+
+    if (activeFolderId === folder.id) {
+      selectButton.classList.add("active");
+    }
+
+    const icon = document.createElement("span");
+    icon.className = "folder-icon";
+
+    icon.innerHTML = `
+      <svg viewBox="0 0 24 24" width="21" height="21"
+        fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M3 6.5C3 5.67 3.67 5 4.5 5H9L11 7H19.5C20.33 7 21 7.67 21 8.5V18C21 18.83 20.33 19.5 19.5 19.5H4.5C3.67 19.5 3 18.83 3 18V6.5Z"
+          fill="${folder.color || "#668cff"}"
+          fill-opacity=".25"
+          stroke="${folder.color || "#668cff"}"
+          stroke-width="1.7"
+          stroke-linejoin="round"/>
+      </svg>
+    `;
+
+    const name = document.createElement("span");
+    name.className = "folder-name";
+    name.textContent = folder.name;
+
+    selectButton.append(icon, name);
+
+    selectButton.addEventListener("click", () => {
+      selectFolder(folder.id);
+    });
+
+    const menuButton = document.createElement("button");
+    menuButton.type = "button";
+    menuButton.className = "folder-menu";
+    menuButton.textContent = "⋯";
+    menuButton.title = "Opcje folderu";
+
+    menuButton.addEventListener("click", event => {
+      event.stopPropagation();
+
+      document.querySelectorAll(".folder-context-menu").forEach(menu => {
+        menu.remove();
+      });
+
+      const popup = document.createElement("div");
+      popup.className = "folder-context-menu";
+
+      popup.innerHTML = `
+        <button type="button" class="folder-action rename">
+          ✏️ <span>Zmień nazwę</span>
+        </button>
+        <button type="button" class="folder-action color">
+          🎨 <span>Zmień kolor</span>
+        </button>
+        <div class="folder-menu-divider"></div>
+        <button type="button" class="folder-action delete">
+          🗑️ <span>Usuń folder</span>
+        </button>
+      `;
+
+      wrapper.appendChild(popup);
+
+      popup.querySelector(".rename").addEventListener("click", () => {
+        const newName = prompt("Nowa nazwa folderu:", folder.name);
+
+        if (newName && newName.trim()) {
+          renameFolder(folder.id, newName);
+        }
+
+        popup.remove();
+      });
+
+      popup.querySelector(".color").addEventListener("click", () => {
+        popup.innerHTML = `
+          <div class="folder-palette-title">WYBIERZ KOLOR</div>
+          <div class="folder-mini-palette">
+            ${[
+              "#668cff", "#3478f6", "#42b9c9",
+              "#54b98b", "#a6c94b", "#e9a34b",
+              "#e5c34b", "#e66b91", "#d94b91",
+              "#b83245", "#a477ed", "#8051b5",
+              "#583b86", "#ef91bd", "#65b9a2",
+              "#2876bd", "#858694", "#30313d"
+            ].map(color => `
+              <button
+                type="button"
+                class="folder-mini-color ${folder.color === color ? "selected" : ""}"
+                data-color="${color}"
+                style="--folder-color:${color}"
+                title="${color}">
+              </button>
+            `).join("")}
+          </div>
+        `;
+
+        popup.querySelectorAll(".folder-mini-color").forEach(button => {
+          button.addEventListener("click", () => {
+            folder.color = button.dataset.color;
+            saveFolders();
+            renderFolders();
+          });
+        });
+      });
+
+      popup.querySelector(".delete").addEventListener("click", () => {
+        const confirmed = confirm(
+          `Czy na pewno usunąć folder "${folder.name}"?`
+        );
+
+        if (confirmed) {
+          deleteFolder(folder.id);
+        } else {
+          popup.remove();
+        }
+      });
+    });
+
+    wrapper.append(selectButton, menuButton);
+    container.appendChild(wrapper);
+  });
+}
+
+
+
+/* ============================================================
+   4. NORMALIZACJA NOTATEK
+   ============================================================ */
+
+function normalizeNote(note = {}) {
+  const validListTypes = [
+    "",
+    "bullet",
+    "number",
+    "checkbox",
+    "subpoint"
+  ];
+
+  return {
+    id: safeText(note.id) || makeId(),
+
+    title: safeText(note.title),
+
+    content: safeText(note.content),
+
+    color: normalizeColor(note.color),
+
+    listType: validListTypes.includes(note.listType)
+      ? note.listType
+      : "",
+
+    created: Number.isFinite(Number(note.created))
+      ? Number(note.created)
+      : getTimestamp(),
+
+    updated: Number.isFinite(Number(note.updated))
+      ? Number(note.updated)
+      : getTimestamp(),
+
+    locked: note.locked === true
+  };
+}
+
+function cloneNote(note) {
+  return structuredClone(note);
+}
+
+function getActiveNote() {
+  return notes.find(note => note.id === activeNoteId) || null;
+}
+
+function getNoteById(id) {
+  return notes.find(note => note.id === id) || null;
+}
+
+function getTrashNoteById(id) {
+  return trash.find(note => note.id === id) || null;
+}
+
+/* ============================================================
+   5. USTAWIENIA
+   ============================================================ */
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(SETTINGS_KEY) || "{}"
+    );
+
+    settings = {
+      ...DEFAULT_SETTINGS,
+      ...saved
+    };
+
+    if (!["dark", "light", "purple"].includes(settings.theme)) {
+      settings.theme = "dark";
+    }
+
+    settings.editorWidth = clamp(
+      Number(settings.editorWidth) || 850,
+      600,
+      1200
+    );
+
+    settings.autosaveDelay = clamp(
+      Number(settings.autosaveDelay) || 500,
+      200,
+      5000
+    );
+
+    settings.fontSize = clamp(
+      Number(settings.fontSize) || 15,
+      10,
+      30
+    );
+
+    settings.lineHeight = clamp(
+      Number(settings.lineHeight) || 1.6,
+      1,
+      3
+    );
+
+  } catch (error) {
+    console.error("Błąd ustawień:", error);
+    settings = { ...DEFAULT_SETTINGS };
+  }
+
+  applySettings();
+  updateSettingsControls();
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify(settings)
+    );
+
+    return true;
+  } catch (error) {
+    console.error(error);
+    return false;
+  }
+}
+
+function applySettings() {
+  document.body.dataset.theme = settings.theme;
+
+  document.documentElement.style.setProperty(
+    "--editor-width",
+    `${settings.editorWidth}px`
+  );
+
+  document.documentElement.style.setProperty(
+    "--editor-font-size",
+    `${settings.fontSize}px`
+  );
+
+  document.documentElement.style.setProperty(
+    "--editor-line-height",
+    String(settings.lineHeight)
+  );
+
+  document.body.classList.toggle(
+    "animations-disabled",
+    !settings.animations
+  );
+
+  document.body.classList.toggle(
+    "compact-sidebar",
+    settings.compactSidebar
+  );
+}
+
+function updateSettingsControls() {
+  if ($("themeSelect")) {
+    $("themeSelect").value = settings.theme;
+  }
+
+  if ($("editorWidthRange")) {
+    $("editorWidthRange").value = settings.editorWidth;
+  }
+
+  if ($("editorWidthValue")) {
+    $("editorWidthValue").textContent =
+      `${settings.editorWidth} px`;
+  }
+}
+
+function openSettings() {
+  $("settingsModal")?.classList.remove("hidden");
+}
+
+function closeSettings() {
+  $("settingsModal")?.classList.add("hidden");
+}
+
+function resetSettings() {
+  settings = { ...DEFAULT_SETTINGS };
+
+  applySettings();
+  updateSettingsControls();
+  saveSettings();
+
+  setSaveStatus("Przywrócono ustawienia domyślne");
+}
+
+function initSettingsEvents() {
+  $("openSettings")?.addEventListener("click", openSettings);
+
+  $("closeSettings")?.addEventListener(
+    "click",
+    closeSettings
+  );
+
+  $("settingsModal")?.addEventListener("click", event => {
+    if (event.target === $("settingsModal")) {
+      closeSettings();
+    }
+  });
+
+  $("themeSelect")?.addEventListener("change", event => {
+    settings.theme = event.target.value;
+
+    applySettings();
+    saveSettings();
+  });
+
+  $("editorWidthRange")?.addEventListener("input", event => {
+    settings.editorWidth = Number(event.target.value);
+
+    updateSettingsControls();
+    applySettings();
+    saveSettings();
+  });
+
+  $("resetSettings")?.addEventListener(
+    "click",
+    resetSettings
+  );
+
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+
+    closeSettings();
+    closeModal();
+    closeMenus();
+    closeExportMenu();
+  });
+}
+
+/* ============================================================
+   6. ZAPIS I ODCZYT
+   ============================================================ */
+
+function loadStorage() {
+  try {
+    const storedNotes = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) || "[]"
+    );
+
+    const storedTrash = JSON.parse(
+      localStorage.getItem(TRASH_KEY) || "[]"
+    );
+
+    notes = Array.isArray(storedNotes)
+      ? storedNotes.map(normalizeNote)
+      : [];
+
+    trash = Array.isArray(storedTrash)
+      ? storedTrash.map(normalizeNote)
+      : [];
+
+  } catch (error) {
+    console.error("Błąd odczytu danych:", error);
+
+    notes = [];
+    trash = [];
+  }
+
+  if (!notes.length) {
+    notes.push(normalizeNote({
+      title: "Pierwsza notatka",
+      content: ""
+    }));
+  }
+
+  saveNotes();
+  saveTrash();
+}
+
+function saveNotes() {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(notes)
+    );
+
+    updateCounts();
+
+    return true;
+
+  } catch (error) {
+    console.error("Błąd zapisu notatek:", error);
+
+    setSaveStatus(
+      "Brak miejsca na zapis! Usuń część obrazków."
+    );
+
+    return false;
+  }
+}
+
+function saveTrash() {
+  try {
+    localStorage.setItem(
+      TRASH_KEY,
+      JSON.stringify(trash)
+    );
+
+    updateCounts();
+
+    return true;
+
+  } catch (error) {
+    console.error("Błąd zapisu kosza:", error);
+    return false;
+  }
+}
+
+function updateCounts() {
+  if ($("notesCount")) {
+    $("notesCount").textContent = notes.length;
+  }
+
+  if ($("trashCount")) {
+    $("trashCount").textContent = trash.length;
+  }
+
+  if ($("selectedTrashCount")) {
+    $("selectedTrashCount").textContent =
+      `${selectedTrashIds.size} zaznaczonych`;
+  }
+}
+
+function setSaveStatus(message) {
+  if (!$("saveStatus")) return;
+
+  $("saveStatus").textContent = message;
+}
+
+/* ============================================================
+   7. HISTORIA EDYCJI
+   ============================================================ */
 
 function getEditorSnapshot() {
   return {
-    title: $("noteTitle").value,
-    content: $("noteContent").innerHTML,
-    color: getActiveNote()?.color || "#171923",
+    title: $("noteTitle")?.value || "",
+
+    content: $("noteContent")?.innerHTML || "",
+
+    color: getActiveNote()?.color || DEFAULT_NOTE_COLOR,
+
     listType: activeListType
   };
 }
@@ -77,14 +799,20 @@ function getHistory() {
 }
 
 function snapshotsEqual(a, b) {
-  return a.title === b.title &&
+  if (!a || !b) return false;
+
+  return (
+    a.title === b.title &&
     a.content === b.content &&
     a.color === b.color &&
-    a.listType === b.listType;
+    a.listType === b.listType
+  );
 }
 
 function recordHistory() {
-  if (!activeNoteId || currentView !== "notes") return;
+  if (!activeNoteId || currentView !== "notes") {
+    return;
+  }
 
   const history = getHistory();
   if (!history) return;
@@ -92,9 +820,15 @@ function recordHistory() {
   const snapshot = getEditorSnapshot();
   const current = history.stack[history.index];
 
-  if (current && snapshotsEqual(current, snapshot)) return;
+  if (current && snapshotsEqual(current, snapshot)) {
+    return;
+  }
 
-  history.stack = history.stack.slice(0, history.index + 1);
+  history.stack = history.stack.slice(
+    0,
+    history.index + 1
+  );
+
   history.stack.push(snapshot);
 
   if (history.stack.length > HISTORY_LIMIT) {
@@ -106,47 +840,52 @@ function recordHistory() {
 
 function restoreHistorySnapshot(snapshot) {
   const note = getActiveNote();
-  if (!note || !snapshot) return;
+
+  if (!note || !snapshot || note.locked) return;
 
   clearTimeout(saveTimer);
   saveTimer = null;
 
   note.title = snapshot.title;
   note.content = snapshot.content;
-  note.color = snapshot.color;
+  note.color = normalizeColor(snapshot.color);
   note.listType = snapshot.listType;
-  note.updated = Date.now();
+  note.updated = getTimestamp();
 
   activeListType = snapshot.listType;
 
   $("noteTitle").value = snapshot.title;
   $("noteContent").innerHTML = snapshot.content;
-  $("noteContent").style.backgroundColor = snapshot.color;
+
+  $("noteContent").style.backgroundColor = note.color;
+
+  updateNoteColorSelection(note.color);
 
   clearSelectedImage();
   updateImageLayout();
   updateListTypeButtons();
+
   saveNotes();
 
   $("noteDate").textContent =
     `Ostatnia edycja: ${formatDate(note.updated)}`;
 
   setSaveStatus("Zapisano");
-  $("noteContent").focus();
 
-  const range = document.createRange();
-  range.selectNodeContents($("noteContent"));
-  range.collapse(false);
-
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-
-  savedRange = range.cloneRange();
+  renderNotes();
 }
 
 function undoChange() {
-  if (currentView !== "notes" || !activeNoteId) return;
+  if (
+    currentView !== "notes" ||
+    !activeNoteId
+  ) {
+    return;
+  }
+
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
 
   clearTimeout(saveTimer);
   saveTimer = null;
@@ -162,11 +901,23 @@ function undoChange() {
   }
 
   history.index--;
-  restoreHistorySnapshot(history.stack[history.index]);
+
+  restoreHistorySnapshot(
+    history.stack[history.index]
+  );
 }
 
 function redoChange() {
-  if (currentView !== "notes" || !activeNoteId) return;
+  if (
+    currentView !== "notes" ||
+    !activeNoteId
+  ) {
+    return;
+  }
+
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
 
   clearTimeout(saveTimer);
   saveTimer = null;
@@ -176,221 +927,199 @@ function redoChange() {
 
   const history = getHistory();
 
-  if (!history || history.index >= history.stack.length - 1) {
+  if (
+    !history ||
+    history.index >= history.stack.length - 1
+  ) {
     setSaveStatus("Nie ma już czego przywrócić");
     return;
   }
 
   history.index++;
-  restoreHistorySnapshot(history.stack[history.index]);
+
+  restoreHistorySnapshot(
+    history.stack[history.index]
+  );
 }
 
 function handleUndoRedo(event) {
   if (!(event.ctrlKey || event.metaKey)) return;
+
   if (event.key.toLowerCase() !== "z") return;
-  if (currentView !== "notes" || !activeNoteId) return;
+
+  if (
+    currentView !== "notes" ||
+    !activeNoteId
+  ) {
+    return;
+  }
 
   event.preventDefault();
   event.stopPropagation();
 
-  if (event.shiftKey) redoChange();
-  else undoChange();
-}
-
-/* USTAWIENIA */
-
-function loadSettings() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
-
-    settings = {
-      theme: ["dark", "light", "purple"].includes(saved.theme)
-        ? saved.theme : DEFAULT_SETTINGS.theme,
-      editorWidth: Number.isFinite(Number(saved.editorWidth))
-        ? Math.min(1200, Math.max(600, Number(saved.editorWidth)))
-        : DEFAULT_SETTINGS.editorWidth
-    };
-  } catch {
-    settings = { ...DEFAULT_SETTINGS };
-  }
-
-  applySettings();
-  updateSettingsControls();
-}
-
-function saveSettings() {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-}
-
-function applySettings() {
-  document.body.dataset.theme = settings.theme;
-  document.documentElement.style.setProperty(
-    "--editor-width",
-    `${settings.editorWidth}px`
-  );
-}
-
-function updateSettingsControls() {
-  $("themeSelect").value = settings.theme;
-  $("editorWidthRange").value = settings.editorWidth;
-  $("editorWidthValue").textContent = `${settings.editorWidth} px`;
-}
-
-function openSettings() {
-  $("settingsModal").classList.remove("hidden");
-}
-
-function closeSettings() {
-  $("settingsModal").classList.add("hidden");
-}
-
-function resetSettings() {
-  settings = { ...DEFAULT_SETTINGS };
-  applySettings();
-  updateSettingsControls();
-  saveSettings();
-}
-
-function initSettingsEvents() {
-  $("openSettings").addEventListener("click", openSettings);
-  $("closeSettings").addEventListener("click", closeSettings);
-
-  $("settingsModal").addEventListener("click", event => {
-    if (event.target === $("settingsModal")) closeSettings();
-  });
-
-  $("themeSelect").addEventListener("change", event => {
-    settings.theme = event.target.value;
-    applySettings();
-    saveSettings();
-  });
-
-  $("editorWidthRange").addEventListener("input", event => {
-    settings.editorWidth = Number(event.target.value);
-    $("editorWidthValue").textContent = `${settings.editorWidth} px`;
-    applySettings();
-    saveSettings();
-  });
-
-  $("resetSettings").addEventListener("click", resetSettings);
-
-  document.addEventListener("keydown", event => {
-    if (event.key === "Escape") {
-      closeSettings();
-      closeModal();
-      closeMenus();
-      closeExportMenu();
-    }
-  });
-}
-
-/* NOTATKI */
-
-function loadStorage() {
-  try {
-    notes = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]")
-      .map(normalizeNote);
-
-    trash = JSON.parse(localStorage.getItem(TRASH_KEY) || "[]")
-      .map(normalizeNote);
-  } catch {
-    notes = [];
-    trash = [];
-  }
-
-  if (!notes.length) {
-    notes.push(normalizeNote({
-      title: "Pierwsza notatka",
-      content: ""
-    }));
-  }
-
-  saveNotes();
-  saveTrash();
-}
-
-function saveNotes() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
-    updateCounts();
-    return true;
-  } catch (error) {
-    console.error(error);
-    setSaveStatus("Brak miejsca na zapis obrazków!");
-    return false;
+  if (event.shiftKey) {
+    redoChange();
+  } else {
+    undoChange();
   }
 }
 
-function saveTrash() {
-  localStorage.setItem(TRASH_KEY, JSON.stringify(trash));
-  updateCounts();
-}
-
-function updateCounts() {
-  $("notesCount").textContent = notes.length;
-  $("trashCount").textContent = trash.length;
-  $("selectedTrashCount").textContent =
-    `${selectedTrashIds.size} zaznaczonych`;
-}
-
-function formatDate(timestamp) {
-  return new Date(timestamp).toLocaleDateString("pl-PL", {
-    day: "numeric",
-    month: "long",
-    year: "numeric"
-  });
-}
+/* ============================================================
+   8. PODGLĄD NOTATEK
+   ============================================================ */
 
 function getPreview(content) {
   const temp = document.createElement("div");
+
   temp.innerHTML = content || "";
-  return (temp.innerText || "Pusta notatka").trim().slice(0, 75);
+
+  temp.querySelectorAll(".note-image").forEach(image => {
+    image.remove();
+  });
+
+  return (
+    temp.innerText ||
+    "Pusta notatka"
+  ).trim().slice(0, 75);
 }
+
+function getSearchableText(note) {
+  const temp = document.createElement("div");
+  temp.innerHTML = note.content || "";
+
+  temp.querySelectorAll(".note-image").forEach(image => {
+    image.remove();
+  });
+
+  return [
+    note.title,
+    temp.innerText || temp.textContent || ""
+  ].join(" ").toLowerCase();
+}
+
+/* ============================================================
+   9. RENDEROWANIE NOTATEK
+   ============================================================ */
+
 
 function renderNotes() {
   const list = $("notesList");
-  const query = $("search").value.toLowerCase().trim();
+
+  if (!list) return;
+
+  const query = (
+    $("search")?.value || ""
+  ).toLowerCase().trim();
+
   list.innerHTML = "";
 
-  const filtered = notes.filter(note =>
-    (note.title + " " + getPreview(note.content))
-      .toLowerCase()
-      .includes(query)
-  );
+  const filtered = notes.filter(note => {
+  const matchesSearch =
+    getSearchableText(note).includes(query);
+
+  const matchesFolder =
+    activeFolderId === "all" ||
+    (note.folderId || null) === activeFolderId;
+
+  return matchesSearch && matchesFolder;
+});
 
   filtered.forEach(note => {
     const item = document.createElement("div");
+
     item.className =
-      "note-item" + (note.id === activeNoteId ? " selected" : "");
+      "note-item" +
+      (
+        currentView === "notes" &&
+        note.id === activeNoteId
+          ? " selected"
+          : ""
+      ) +
+      (
+        note.locked
+          ? " locked-note"
+          : ""
+      );
+
+    item.dataset.noteId = note.id;
 
     const title = document.createElement("span");
+
     title.className = "note-item-title";
-    title.textContent = note.title || "Bez tytułu";
+
+    title.textContent =
+      (note.locked ? "🔒 " : "") +
+      (note.title || "Bez tytułu");
 
     const preview = document.createElement("span");
+
     preview.className = "note-item-preview";
-    preview.textContent = getPreview(note.content);
+
+    preview.textContent = note.locked
+      ? "Zablokowana notatka"
+      : getPreview(note.content);
 
     const date = document.createElement("span");
+
     date.className = "note-item-date";
+
     date.textContent = formatDate(note.updated);
 
     const moreButton = document.createElement("button");
+
     moreButton.className = "note-more-button";
     moreButton.type = "button";
     moreButton.textContent = "⋯";
     moreButton.title = "Więcej opcji";
 
     const menu = document.createElement("div");
+
     menu.className = "note-more-menu hidden";
 
+    /* BLOKOWANIE */
+
+    const lockButton = document.createElement("button");
+
+    lockButton.type = "button";
+
+    lockButton.textContent = note.locked
+      ? "🔓 Odblokuj notatkę"
+      : "🔒 Zablokuj notatkę";
+
+    lockButton.addEventListener("click", event => {
+      event.stopPropagation();
+
+      const isActive = note.id === activeNoteId;
+
+      if (isActive) {
+        saveActiveNote();
+      }
+
+      note.locked = !note.locked;
+
+      saveNotes();
+
+      closeExportMenu();
+
+      if (isActive) {
+        openNote(note.id);
+      } else {
+        renderNotes();
+      }
+
+      setSaveStatus(
+        note.locked
+          ? "Notatka zablokowana 🔒"
+          : "Notatka odblokowana 🔓"
+      );
+    });
+
+    /* EKSPORT */
+
     const exportButton = document.createElement("button");
+
     exportButton.type = "button";
     exportButton.textContent = "📤 Eksport";
-
-    const importButton = document.createElement("button");
-    importButton.type = "button";
-    importButton.textContent = "📥 Import";
 
     exportButton.addEventListener("click", event => {
       event.stopPropagation();
@@ -399,44 +1128,150 @@ function renderNotes() {
         saveActiveNote();
       }
 
-      const safeTitle = (note.title || "Bez_tytulu")
+      const safeTitle = (
+        note.title || "Bez_tytulu"
+      )
         .replace(/[\\/:*?"<>|]/g, "_")
         .trim()
         .replace(/\s+/g, "_")
-        .slice(0, 60) || "Bez_tytulu";
+        .slice(0, 60);
 
       exportNotes(
         [note],
-        `Notatnik_${safeTitle}.json`
+        `Notatnik_${safeTitle || "Bez_tytulu"}.json`
       );
 
       closeExportMenu();
     });
 
+    /* IMPORT */
+
+    const importButton = document.createElement("button");
+
+    importButton.type = "button";
+    importButton.textContent = "📥 Import";
+
     importButton.addEventListener("click", event => {
       event.stopPropagation();
-
-      closeExportMenu();
 
       pendingImportNoteId = note.id;
 
       const input = $("importFileInput");
 
-      if (input) {
-        input.value = "";
-        input.click();
-      } else {
-        pendingImportNoteId = null;
+      if (!input) {
         setSaveStatus("Nie znaleziono pola importu.");
+        return;
       }
+
+      input.value = "";
+      input.click();
+
+      closeExportMenu();
     });
 
-    menu.append(exportButton, importButton);
+    /* USUWANIE */
+
+    const deleteButton = document.createElement("button");
+
+    deleteButton.type = "button";
+    deleteButton.textContent = "🗑️ Usuń";
+    deleteButton.className = "note-delete-option";
+
+    deleteButton.addEventListener("click", event => {
+      event.stopPropagation();
+
+      // Zapisz notatkę przed przeniesieniem do kosza
+      if (note.id === activeNoteId) {
+        saveActiveNote();
+      }
+
+      const noteIndex = notes.findIndex(
+        n => n.id === note.id
+      );
+
+      if (noteIndex === -1) return;
+
+      const [deletedNote] = notes.splice(noteIndex, 1);
+
+      trash.push({
+        ...deletedNote,
+        deletedAt: Date.now()
+      });
+
+      if (note.id === activeNoteId) {
+        activeNoteId = null;
+
+        if ($("noteTitle")) {
+          $("noteTitle").value = "";
+        }
+
+        if ($("noteContent")) {
+          $("noteContent").innerHTML = "";
+        }
+      }
+
+      saveNotes();
+      saveTrash();
+
+      closeExportMenu();
+
+      renderNotes();
+      renderTrash();
+
+      updateCounts();
+
+      setSaveStatus("Notatka przeniesiona do kosza 🗑️");
+    });
+
+        // PRZENOSZENIE DO FOLDERU
+    const moveButton = document.createElement("button");
+    moveButton.type = "button";
+    moveButton.textContent = "📁 Przenieś do folderu";
+
+    const folderSelect = document.createElement("select");
+    folderSelect.className = "note-folder-select";
+    folderSelect.innerHTML = `
+      <option value="all">Bez folderu</option>
+    `;
+
+    folders.forEach(folder => {
+      const option = document.createElement("option");
+      option.value = folder.id;
+      option.textContent = folder.name;
+      folderSelect.appendChild(option);
+    });
+
+    folderSelect.value = note.folderId || "all";
+
+    folderSelect.addEventListener("click", event => {
+      event.stopPropagation();
+    });
+
+    folderSelect.addEventListener("change", () => {
+      moveNoteToFolder(note.id, folderSelect.value);
+      closeExportMenu();
+    });
+
+    menu.append(
+      lockButton,
+      exportButton,
+      importButton,
+      moveButton,
+      folderSelect,
+      deleteButton
+    );
+
+    moveButton.addEventListener("click", event => {
+      event.stopPropagation();
+      folderSelect.focus();
+      folderSelect.click();
+    });
 
     moreButton.addEventListener("click", event => {
       event.stopPropagation();
 
       const wasOpen = !menu.classList.contains("hidden");
+
       closeExportMenu();
 
       if (!wasOpen) {
@@ -448,7 +1283,14 @@ function renderNotes() {
       event.stopPropagation();
     });
 
-    item.addEventListener("click", () => {
+    item.addEventListener("click", event => {
+      if (
+        event.target.closest("button") ||
+        event.target.closest(".note-more-menu")
+      ) {
+        return;
+      }
+
       openNote(note.id);
     });
 
@@ -465,86 +1307,316 @@ function renderNotes() {
 
   if (!filtered.length) {
     const empty = document.createElement("div");
+
     empty.className = "empty-list";
-    empty.textContent = "Nie znaleziono notatek.";
+
+    empty.textContent = query
+      ? "Nie znaleziono notatek."
+      : "Brak notatek.";
+
     list.appendChild(empty);
   }
 
   updateCounts();
 }
 
-function setSaveStatus(text) {
-  $("saveStatus").textContent = text;
+
+/* ============================================================
+   10. WYSZUKIWARKA — CTRL + F
+   ============================================================ */
+
+function clearSearchHighlight() {
+  if (!CSS.highlights) return;
+
+  CSS.highlights.delete("notatnik-search");
+  CSS.highlights.delete("notatnik-search-active");
 }
 
-function getActiveNote() {
-  return notes.find(note => note.id === activeNoteId);
+function getTextMatches(editor, query) {
+  const ranges = [];
+
+  if (!editor || !query) return ranges;
+
+  const walker = document.createTreeWalker(
+    editor,
+    NodeFilter.SHOW_TEXT,
+    {
+      acceptNode(node) {
+        const parent = node.parentElement;
+
+        if (!parent) return NodeFilter.FILTER_REJECT;
+
+        if (
+          parent.closest(
+            ".note-image, script, style"
+          )
+        ) {
+          return NodeFilter.FILTER_REJECT;
+        }
+
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    }
+  );
+
+  const normalizedQuery = query.toLowerCase();
+
+  let node;
+
+  while ((node = walker.nextNode())) {
+    const text = node.textContent.toLowerCase();
+    let position = 0;
+
+    while (true) {
+      const index = text.indexOf(
+        normalizedQuery,
+        position
+      );
+
+      if (index === -1) break;
+
+      const range = document.createRange();
+
+      range.setStart(node, index);
+      range.setEnd(node, index + query.length);
+
+      ranges.push(range);
+
+      position = index + query.length;
+    }
+  }
+
+  return ranges;
 }
 
-function updateListTypeButtons() {
-  Object.entries(listButtons).forEach(([type, button]) => {
-    if (!button) return;
+function highlightCurrentSearch() {
+  clearSearchHighlight();
 
-    button.classList.toggle("active", activeListType === type);
-    button.setAttribute(
-      "aria-pressed",
-      activeListType === type ? "true" : "false"
-    );
+  if (
+    !currentSearchQuery ||
+    currentView !== "notes"
+  ) {
+    return;
+  }
+
+  const note = getActiveNote();
+
+  if (!note) return;
+
+  const editor = $("noteContent");
+
+  const ranges = getTextMatches(
+    editor,
+    currentSearchQuery
+  );
+
+  if (!ranges.length) return;
+
+  if (!CSS.highlights || typeof Highlight === "undefined") {
+    setSaveStatus("Podświetlanie nieobsługiwane przez przeglądarkę");
+    return;
+  }
+
+  const allMatches = new Highlight(...ranges);
+
+  CSS.highlights.set(
+    "notatnik-search",
+    allMatches
+  );
+
+  const activeRange = ranges[0];
+
+  const activeMatch = new Highlight(activeRange);
+
+  CSS.highlights.set(
+    "notatnik-search-active",
+    activeMatch
+  );
+
+  activeRange.startContainer.parentElement?.scrollIntoView({
+    behavior: "smooth",
+    block: "center"
   });
 }
 
-function clearActiveListType() {
-  activeListType = "";
+function performSearch() {
+  const query = $("search")?.value.trim() || "";
 
-  const note = getActiveNote();
-  if (note) note.listType = "";
+  currentSearchQuery = query;
 
-  updateListTypeButtons();
-}
+  searchMatches = [];
+  searchMatchIndex = 0;
 
-function setActiveListType(type) {
-  if (activeListType === type) {
-    activeListType = "";
-  } else if (activeListType !== "") {
-    activeListType = "";
-  } else {
-    activeListType = type;
+  clearSearchHighlight();
+
+  if (!query) {
+    renderNotes();
+    return;
   }
 
-  const note = getActiveNote();
+  const normalizedQuery = query.toLowerCase();
 
-  if (note) {
-    note.listType = activeListType;
-    saveNotes();
+  searchMatches = notes.filter(note =>
+    getSearchableText(note).includes(normalizedQuery)
+  );
+
+  renderNotes();
+
+  if (!searchMatches.length) {
+    setSaveStatus("Nie znaleziono tekstu");
+    return;
   }
 
-  updateListTypeButtons();
-  scheduleSave();
+  const firstMatch = searchMatches[0];
+
+  openNote(firstMatch.id);
+
+  highlightCurrentSearch();
+
+  setSaveStatus(
+    `Znaleziono ${searchMatches.length} notatek`
+  );
 }
+
+function nextSearchMatch(direction = 1) {
+  if (!searchMatches.length) return;
+
+  searchMatchIndex =
+    (
+      searchMatchIndex +
+      direction +
+      searchMatches.length
+    ) % searchMatches.length;
+
+  const note = searchMatches[searchMatchIndex];
+
+  openNote(note.id);
+
+  highlightCurrentSearch();
+
+  setSaveStatus(
+    `Wynik ${searchMatchIndex + 1} z ${searchMatches.length}`
+  );
+}
+
+function clearSearch() {
+  if (!$("search")) return;
+
+  $("search").value = "";
+
+  currentSearchQuery = "";
+  searchMatches = [];
+  searchMatchIndex = 0;
+
+  clearSearchHighlight();
+
+  renderNotes();
+
+  $("search").focus();
+}
+
+function initSearchEvents() {
+  $("search")?.addEventListener(
+    "input",
+    debounce(performSearch, 150)
+  );
+
+  $("search")?.addEventListener(
+    "keydown",
+    event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+
+        nextSearchMatch(
+          event.shiftKey ? -1 : 1
+        );
+      }
+
+      if (event.key === "Escape") {
+        event.preventDefault();
+        clearSearch();
+      }
+    }
+  );
+}
+
+/* ============================================================
+   11. OTWIERANIE NOTATKI
+   ============================================================ */
 
 function openNote(id) {
-  saveActiveNote();
+  if (currentView === "notes") {
+    saveActiveNote();
+  }
 
-  const note = notes.find(item => item.id === id);
+  const note = getNoteById(id);
+
   if (!note) return;
 
-  activeNoteId = id;
+  currentView = "notes";
+
+  $("trashView").classList.add("hidden");
+  $("editorView").classList.remove("hidden");
+
+  $("trashActions").classList.add("hidden");
+  $("editorActions").classList.remove("hidden");
+
+  activeNoteId = note.id;
+
   activeListType = note.listType || "";
 
+  $("noteTitle").readOnly = note.locked;
+
+  $("noteContent").contentEditable =
+    note.locked ? "false" : "true";
+
   $("noteTitle").value = note.title;
+
   $("noteContent").innerHTML = note.content;
-  $("noteContent").style.backgroundColor = note.color;
+
+  $("noteContent").style.backgroundColor =
+    normalizeColor(note.color);
+
+  updateNoteColorSelection(note.color);
+
   $("noteDate").textContent =
     `Ostatnia edycja: ${formatDate(note.updated)}`;
 
+  const deleteButton = $("deleteNote");
+
+  deleteButton.classList.remove("locked-shake");
+
+  deleteButton.classList.toggle(
+    "locked-delete",
+    note.locked
+  );
+
   clearSelectedImage();
+
   updateImageLayout();
   updateListTypeButtons();
+
   getHistory();
 
   renderNotes();
-  setSaveStatus("Zapisano");
+
+  setSaveStatus(
+    note.locked
+      ? "Notatka zablokowana 🔒"
+      : "Zapisano"
+  );
+
+  lastSavedSnapshot = getEditorSnapshot();
+  if (currentSearchQuery) {
+  requestAnimationFrame(() => {
+    highlightCurrentSearch();
+  });
 }
+}
+
+/* ============================================================
+   12. TWORZENIE NOTATEK
+   ============================================================ */
 
 function createNote() {
   saveActiveNote();
@@ -552,48 +1624,110 @@ function createNote() {
   const note = normalizeNote({
     title: "",
     content: "",
-    color: "#171923"
+    color: DEFAULT_NOTE_COLOR
   });
 
   notes.unshift(note);
+
   saveNotes();
 
+  noteHistories.delete(note.id);
+
   openNote(note.id);
+
   $("noteTitle").focus();
+
+  setSaveStatus("Nowa notatka utworzona");
 }
 
+function duplicateNote(id) {
+  const source = getNoteById(id);
+
+  if (!source || source.locked) return;
+
+  const copy = normalizeNote({
+    ...source,
+    id: makeId(),
+    title: `${source.title || "Bez tytułu"} — kopia`,
+    created: getTimestamp(),
+    updated: getTimestamp(),
+    locked: false
+  });
+
+  notes.unshift(copy);
+
+  saveNotes();
+
+  openNote(copy.id);
+
+  setSaveStatus("Utworzono kopię notatki");
+}
+
+/* ============================================================
+   13. AUTOMATYCZNY ZAPIS
+   ============================================================ */
+
 function scheduleSave() {
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
+
+  if (!settings.autosave) {
+    setSaveStatus("Niezapisane zmiany");
+    return;
+  }
+
   setSaveStatus("Zapisywanie...");
+
   clearTimeout(saveTimer);
 
   saveTimer = setTimeout(() => {
     saveTimer = null;
+
     saveActiveNote();
+
     recordHistory();
-  }, HISTORY_DELAY);
+
+  }, settings.autosaveDelay || HISTORY_DELAY);
 }
 
 function syncCheckboxStates() {
   $("noteContent")
-    .querySelectorAll(".check-line input[type='checkbox']")
+    .querySelectorAll(
+      ".check-line input[type='checkbox']"
+    )
     .forEach(input => {
-      if (input.checked) input.setAttribute("checked", "");
-      else input.removeAttribute("checked");
+      if (input.checked) {
+        input.setAttribute("checked", "");
+      } else {
+        input.removeAttribute("checked");
+      }
     });
 }
 
 function saveActiveNote() {
   const note = getActiveNote();
-  if (!note || currentView !== "notes") return;
+
+  if (
+    !note ||
+    currentView !== "notes" ||
+    note.locked
+  ) {
+    return;
+  }
 
   clearTimeout(saveTimer);
+
   saveTimer = null;
 
   syncCheckboxStates();
 
   note.title = $("noteTitle").value;
+
   note.content = $("noteContent").innerHTML;
-  note.updated = Date.now();
+
+  note.updated = getTimestamp();
+
   note.listType = activeListType;
 
   if (!saveNotes()) return;
@@ -604,23 +1738,126 @@ function saveActiveNote() {
     `Ostatnia edycja: ${formatDate(note.updated)}`;
 
   setSaveStatus("Zapisano");
+
+  lastSavedSnapshot = getEditorSnapshot();
 }
 
-/* ZMIANA ROZMIARU TEKSTU */
+/* ============================================================
+   14. KOLORY NOTATEK
+   ============================================================ */
+
+function setNoteColor(color) {
+  const note = getActiveNote();
+
+  if (!note || note.locked) {
+    setSaveStatus("Nie można zmienić koloru zablokowanej notatki");
+    return;
+  }
+
+  if (!isValidColor(color)) {
+    setSaveStatus("Nieprawidłowy kolor");
+    return;
+  }
+
+  const normalizedColor = color.trim();
+
+  if (
+    note.color.toLowerCase() ===
+    normalizedColor.toLowerCase()
+  ) {
+    closeMenus();
+    return;
+  }
+
+  note.color = normalizedColor;
+
+  $("noteContent").style.backgroundColor =
+    normalizedColor;
+
+  updateNoteColorSelection(normalizedColor);
+
+  scheduleSave();
+
+  closeMenus();
+}
+
+function updateNoteColorSelection(color) {
+  const normalized = normalizeColor(color).toLowerCase();
+
+  document.querySelectorAll("[data-note-color]").forEach(button => {
+    const selected =
+      normalizeColor(button.dataset.noteColor).toLowerCase() ===
+      normalized;
+
+    button.classList.toggle(
+      "selected-color",
+      selected
+    );
+
+    button.setAttribute(
+      "aria-pressed",
+      String(selected)
+    );
+
+    button.title = selected
+      ? "Aktualny kolor"
+      : `Ustaw kolor ${button.dataset.noteColor}`;
+  });
+}
+
+function resetNoteColor() {
+  setNoteColor(DEFAULT_NOTE_COLOR);
+}
+
+function getNoteColor() {
+  return getActiveNote()?.color || DEFAULT_NOTE_COLOR;
+}
+
+function getNoteColorPalette() {
+  return Object.values(NOTE_COLORS).flat();
+}
+
+function applyPaletteColor(color) {
+  setNoteColor(color);
+}
+
+function initNoteColorPalette() {
+  document.querySelectorAll("[data-note-color]").forEach(button => {
+    button.addEventListener("click", () => {
+      applyPaletteColor(button.dataset.noteColor);
+    });
+  });
+}
+
+/* ============================================================
+   15. ZMIANA ROZMIARU TEKSTU
+   ============================================================ */
 
 function changeSelectedFontSize(direction) {
   const editor = $("noteContent");
+
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
+
   const selection = window.getSelection();
 
   let range = null;
 
-  if (selection && selection.rangeCount && !selection.isCollapsed) {
+  if (
+    selection &&
+    selection.rangeCount &&
+    !selection.isCollapsed
+  ) {
     range = selection.getRangeAt(0).cloneRange();
   } else if (savedRange) {
     range = savedRange.cloneRange();
   }
 
-  if (!range || !editor.contains(range.commonAncestorContainer)) {
+  if (
+    !range ||
+    !editor.contains(range.commonAncestorContainer)
+  ) {
     setSaveStatus("Najpierw zaznacz tekst");
     return;
   }
@@ -632,46 +1869,93 @@ function changeSelectedFontSize(direction) {
     );
 
     const selectedNodes = [];
+
     let node;
 
     while ((node = walker.nextNode())) {
       const startPosition = range.comparePoint(node, 0);
-      const endPosition = range.comparePoint(node, node.length);
 
-      if (startPosition === 1 || endPosition === -1) continue;
+      const endPosition = range.comparePoint(
+        node,
+        node.length
+      );
 
-      let start = range.startContainer === node ? range.startOffset : 0;
-      let end = range.endContainer === node ? range.endOffset : node.length;
+      if (
+        startPosition === 1 ||
+        endPosition === -1
+      ) {
+        continue;
+      }
 
-      if (start < end) selectedNodes.push({ node, start, end });
+      const start =
+        range.startContainer === node
+          ? range.startOffset
+          : 0;
+
+      const end =
+        range.endContainer === node
+          ? range.endOffset
+          : node.length;
+
+      if (start < end) {
+        selectedNodes.push({
+          node,
+          start,
+          end
+        });
+      }
     }
 
     if (!selectedNodes.length) return;
 
-    const firstParent = selectedNodes[0].node.parentElement;
-    const currentSize =
-      parseFloat(getComputedStyle(firstParent).fontSize) || 15;
+    const firstParent =
+      selectedNodes[0].node.parentElement;
 
-    const newSize = Math.min(100, Math.max(8, currentSize + direction));
+    const currentSize =
+      parseFloat(
+        getComputedStyle(firstParent).fontSize
+      ) || settings.fontSize;
+
+    const newSize = clamp(
+      currentSize + direction,
+      8,
+      100
+    );
+
     const resultingNodes = [];
 
     selectedNodes.forEach(item => {
       let textNode = item.node;
 
-      if (item.end < textNode.length) textNode.splitText(item.end);
-      if (item.start > 0) textNode = textNode.splitText(item.start);
+      if (item.end < textNode.length) {
+        textNode.splitText(item.end);
+      }
+
+      if (item.start > 0) {
+        textNode = textNode.splitText(item.start);
+      }
 
       let wrapper = textNode.parentElement.closest(
         "span[data-note-font-size]"
       );
 
-      if (wrapper && editor.contains(wrapper)) {
+      if (
+        wrapper &&
+        editor.contains(wrapper)
+      ) {
         wrapper.style.fontSize = `${newSize}px`;
       } else {
         wrapper = document.createElement("span");
+
         wrapper.dataset.noteFontSize = "true";
+
         wrapper.style.fontSize = `${newSize}px`;
-        textNode.parentNode.insertBefore(wrapper, textNode);
+
+        textNode.parentNode.insertBefore(
+          wrapper,
+          textNode
+        );
+
         wrapper.appendChild(textNode);
       }
 
@@ -679,83 +1963,140 @@ function changeSelectedFontSize(direction) {
     });
 
     const newRange = document.createRange();
-    newRange.setStart(resultingNodes[0], 0);
+
+    newRange.setStart(
+      resultingNodes[0],
+      0
+    );
+
+    const lastNode =
+      resultingNodes[resultingNodes.length - 1];
+
     newRange.setEnd(
-      resultingNodes[resultingNodes.length - 1],
-      resultingNodes[resultingNodes.length - 1].length
+      lastNode,
+      lastNode.length
     );
 
     selection.removeAllRanges();
+
     selection.addRange(newRange);
+
     savedRange = newRange.cloneRange();
 
     scheduleSave();
+
   } catch (error) {
     console.error("Błąd zmiany rozmiaru:", error);
+
     setSaveStatus("Błąd zmiany rozmiaru");
   }
 }
 
-/* OBRAZKI */
+/* ============================================================
+   16. OBRAZKI — WYBÓR
+   ============================================================ */
 
 function clearSelectedImage() {
   if (selectedImage) {
-    selectedImage.classList.remove("selected-image");
+    selectedImage.classList.remove(
+      "selected-image"
+    );
   }
 
   selectedImage = null;
-  $("deleteImageButton").disabled = true;
 }
 
 function selectImage(wrapper) {
   if (selectedImage) {
-    selectedImage.classList.remove("selected-image");
+    selectedImage.classList.remove(
+      "selected-image"
+    );
   }
 
   selectedImage = wrapper;
-  selectedImage.classList.add("selected-image");
-  $("deleteImageButton").disabled = false;
+
+  selectedImage.classList.add(
+    "selected-image"
+  );
 }
 
 function updateImageLayout() {
   const editor = $("noteContent");
+
+  if (!editor) return;
+
   let lowestPoint = 430;
 
   editor.querySelectorAll(".note-image").forEach(wrapper => {
     const top = parseFloat(wrapper.style.top) || 0;
+
     const height = wrapper.offsetHeight || 150;
-    lowestPoint = Math.max(lowestPoint, top + height + 35);
+
+    lowestPoint = Math.max(
+      lowestPoint,
+      top + height + 35
+    );
   });
 
   editor.style.minHeight = `${lowestPoint}px`;
 }
 
+/* ============================================================
+   17. OBRAZKI — KOMPRESJA
+   ============================================================ */
+
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
 
-    reader.onerror = () => reject(new Error("Nie udało się odczytać pliku."));
+    reader.onerror = () => {
+      reject(
+        new Error("Nie udało się odczytać pliku.")
+      );
+    };
 
     reader.onload = () => {
       const image = new Image();
 
-      image.onerror = () => reject(new Error("Nieprawidłowy obrazek."));
+      image.onerror = () => {
+        reject(
+          new Error("Nieprawidłowy obrazek.")
+        );
+      };
 
       image.onload = () => {
-        const maxDimension = 1600;
         const scale = Math.min(
           1,
-          maxDimension / Math.max(image.width, image.height)
+          MAX_IMAGE_SIZE /
+          Math.max(image.width, image.height)
         );
 
         const canvas = document.createElement("canvas");
-        canvas.width = Math.round(image.width * scale);
-        canvas.height = Math.round(image.height * scale);
+
+        canvas.width = Math.round(
+          image.width * scale
+        );
+
+        canvas.height = Math.round(
+          image.height * scale
+        );
 
         const context = canvas.getContext("2d");
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-        resolve(canvas.toDataURL("image/webp", 0.82));
+        context.drawImage(
+          image,
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
+
+        resolve(
+          canvas.toDataURL(
+            "image/webp",
+            0.82
+          )
+        );
       };
 
       image.src = reader.result;
@@ -765,121 +2106,201 @@ function compressImage(file) {
   });
 }
 
+/* ============================================================
+   18. OBRAZKI — IMPORT
+   ============================================================ */
+
 async function importImages(files) {
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
+
   if (!files.length) return;
 
   for (const file of files) {
-    if (!file.type.startsWith("image/")) continue;
+    if (!file.type.startsWith("image/")) {
+      continue;
+    }
 
     try {
       setSaveStatus("Przygotowywanie obrazka...");
+
       const dataUrl = await compressImage(file);
 
       const wrapper = document.createElement("div");
+
       wrapper.className = "note-image";
+
       wrapper.contentEditable = "false";
+
       wrapper.dataset.noteImage = "true";
+
       wrapper.style.left = "20px";
+
       wrapper.style.top = "20px";
+
       wrapper.style.width = "280px";
 
       const image = document.createElement("img");
+
       image.src = dataUrl;
+
       image.alt = file.name;
+
       image.draggable = false;
 
       const removeButton = document.createElement("button");
+
       removeButton.className = "image-remove";
+
       removeButton.type = "button";
+
       removeButton.textContent = "✕";
+
       removeButton.title = "Usuń obrazek";
 
       const resizeHandle = document.createElement("div");
+
       resizeHandle.className = "image-resize-handle";
+
       resizeHandle.title = "Zmień rozmiar";
 
-      wrapper.append(image, removeButton, resizeHandle);
+      wrapper.append(
+        image,
+        removeButton,
+        resizeHandle
+      );
+
       $("noteContent").appendChild(wrapper);
 
-      image.addEventListener("load", () => {
-        updateImageLayout();
-      });
+      image.addEventListener("load", updateImageLayout);
 
       selectImage(wrapper);
+
       updateImageLayout();
+
       scheduleSave();
+
     } catch (error) {
       console.error(error);
-      setSaveStatus("Nie udało się dodać obrazka");
+
+      setSaveStatus(
+        "Nie udało się dodać obrazka"
+      );
     }
   }
 
   saveActiveNote();
+
   recordHistory();
+
   $("imageInput").value = "";
 }
+
+/* ============================================================
+   19. OBRAZKI — USUWANIE
+   ============================================================ */
 
 function removeSelectedImage() {
   if (!selectedImage) return;
 
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
+
   selectedImage.remove();
+
   clearSelectedImage();
+
   updateImageLayout();
+
   scheduleSave();
+
   recordHistory();
 }
 
+/* ============================================================
+   20. OBRAZKI — PRZESUWANIE I ROZMIAR
+   ============================================================ */
+
 function handleImagePointerDown(event) {
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
+
   const wrapper = event.target.closest(".note-image");
-  if (!wrapper || !$("noteContent").contains(wrapper)) return;
+
+  if (
+    !wrapper ||
+    !$("noteContent").contains(wrapper)
+  ) {
+    return;
+  }
 
   if (event.target.closest(".image-remove")) {
     event.preventDefault();
+
     event.stopPropagation();
 
     selectImage(wrapper);
+
     wrapper.remove();
+
     clearSelectedImage();
+
     updateImageLayout();
+
     scheduleSave();
+
     recordHistory();
+
     return;
   }
 
   if (event.target.closest(".image-resize-handle")) {
     event.preventDefault();
+
     event.stopPropagation();
 
     selectImage(wrapper);
 
     imageDrag = {
       type: "resize",
+
       wrapper,
+
       startX: event.clientX,
+
       startY: event.clientY,
+
       startWidth: wrapper.offsetWidth,
+
       startHeight: wrapper.offsetHeight
     };
 
     wrapper.setPointerCapture(event.pointerId);
+
     return;
   }
 
   event.preventDefault();
+
   event.stopPropagation();
 
   selectImage(wrapper);
 
-  const editorRect = $("noteContent").getBoundingClientRect();
-
   imageDrag = {
     type: "move",
+
     wrapper,
+
     startX: event.clientX,
+
     startY: event.clientY,
+
     startLeft: parseFloat(wrapper.style.left) || 0,
-    startTop: parseFloat(wrapper.style.top) || 0,
-    editorRect
+
+    startTop: parseFloat(wrapper.style.top) || 0
   };
 
   wrapper.setPointerCapture(event.pointerId);
@@ -889,22 +2310,38 @@ function handleImagePointerMove(event) {
   if (!imageDrag) return;
 
   const dx = event.clientX - imageDrag.startX;
+
   const dy = event.clientY - imageDrag.startY;
+
   const wrapper = imageDrag.wrapper;
 
   if (imageDrag.type === "move") {
     const maxLeft = Math.max(
       0,
-      $("noteContent").clientWidth - wrapper.offsetWidth
+      $("noteContent").clientWidth -
+      wrapper.offsetWidth
     );
 
     wrapper.style.left =
-      `${Math.max(0, Math.min(maxLeft, imageDrag.startLeft + dx))}px`;
+      `${clamp(
+        imageDrag.startLeft + dx,
+        0,
+        maxLeft
+      )}px`;
 
     wrapper.style.top =
-      `${Math.max(0, imageDrag.startTop + dy)}px`;
+      `${Math.max(
+        0,
+        imageDrag.startTop + dy
+      )}px`;
+
   } else {
-    const width = Math.max(80, Math.min(900, imageDrag.startWidth + dx));
+    const width = clamp(
+      imageDrag.startWidth + dx,
+      MIN_IMAGE_WIDTH,
+      MAX_IMAGE_WIDTH
+    );
+
     wrapper.style.width = `${width}px`;
   }
 
@@ -915,94 +2352,187 @@ function handleImagePointerUp() {
   if (!imageDrag) return;
 
   imageDrag = null;
+
   scheduleSave();
+
   recordHistory();
 }
 
+/* ============================================================
+   21. INICJALIZACJA OBRAZKÓW
+   ============================================================ */
+
 function initImageEvents() {
-  $("addImageButton").addEventListener("mousedown", event => {
-    event.preventDefault();
-  });
+  $("addImageButton")?.addEventListener(
+    "mousedown",
+    event => event.preventDefault()
+  );
 
-  $("addImageButton").addEventListener("click", () => {
-    $("imageInput").click();
-  });
+  $("addImageButton")?.addEventListener(
+    "click",
+    () => $("imageInput").click()
+  );
 
-  $("imageInput").addEventListener("change", event => {
-    importImages(Array.from(event.target.files || []));
-  });
-
-  $("deleteImageButton").addEventListener("click", removeSelectedImage);
+  $("imageInput")?.addEventListener(
+    "change",
+    event => {
+      importImages(
+        Array.from(event.target.files || [])
+      );
+    }
+  );
 
   const editor = $("noteContent");
 
-  editor.addEventListener("pointerdown", handleImagePointerDown);
-  editor.addEventListener("pointermove", handleImagePointerMove);
-  editor.addEventListener("pointerup", handleImagePointerUp);
-  editor.addEventListener("pointercancel", handleImagePointerUp);
+  editor.addEventListener(
+    "pointerdown",
+    handleImagePointerDown
+  );
+
+  editor.addEventListener(
+    "pointermove",
+    handleImagePointerMove
+  );
+
+  editor.addEventListener(
+    "pointerup",
+    handleImagePointerUp
+  );
+
+  editor.addEventListener(
+    "pointercancel",
+    handleImagePointerUp
+  );
 
   editor.addEventListener("click", event => {
-    if (event.target.closest(".note-image")) return;
+    if (event.target.closest(".note-image")) {
+      return;
+    }
+
     clearSelectedImage();
   });
 
   document.addEventListener("keydown", event => {
-    if (!selectedImage || currentView !== "notes") return;
+    if (
+      !selectedImage ||
+      currentView !== "notes"
+    ) {
+      return;
+    }
 
-    if (event.key === "Delete" || event.key === "Backspace") {
-      if (event.target.closest("input, textarea")) return;
+    if (
+      event.key === "Delete" ||
+      event.key === "Backspace"
+    ) {
+      if (
+        event.target.closest(
+          "input, textarea"
+        )
+      ) {
+        return;
+      }
 
       event.preventDefault();
+
       removeSelectedImage();
     }
   });
 }
 
-/* KOSZ */
+/* ============================================================
+   22. KOSZ — PRZENOSZENIE
+   ============================================================ */
 
 function moveActiveNoteToTrash() {
   const note = getActiveNote();
+
   if (!note) return;
+
+  if (note.locked) {
+    const button = $("deleteNote");
+
+    button.classList.remove("locked-shake");
+
+    void button.offsetWidth;
+
+    button.classList.add("locked-shake");
+
+    setSaveStatus(
+      "🔒 Ta notatka jest zablokowana!"
+    );
+
+    setTimeout(() => {
+      button.classList.remove("locked-shake");
+    }, 450);
+
+    return;
+  }
 
   showModal(
     "Przenieść do kosza?",
     "Ta notatka zostanie przeniesiona do kosza. Możesz ją później przywrócić.",
+
     () => {
-      trash.unshift({ ...note, deletedAt: Date.now() });
-      notes = notes.filter(item => item.id !== note.id);
+      trash.unshift({
+        ...note,
+        deletedAt: getTimestamp()
+      });
+
+      notes = notes.filter(
+        item => item.id !== note.id
+      );
 
       noteHistories.delete(note.id);
 
       activeNoteId = null;
+
       activeListType = "";
+
       clearSelectedImage();
 
       if (!notes.length) {
-        notes.push(normalizeNote({
-          title: "Nowa notatka",
-          content: ""
-        }));
+        notes.push(
+          normalizeNote({
+            title: "Nowa notatka",
+            content: ""
+          })
+        );
       }
 
       saveNotes();
+
       saveTrash();
+
       openNote(notes[0].id);
+
       renderNotes();
     }
   );
 }
 
+/* ============================================================
+   23. KOSZ — WIDOK
+   ============================================================ */
+
 function showTrashView() {
   saveActiveNote();
+
   currentView = "trash";
 
   $("editorView").classList.add("hidden");
+
   $("trashView").classList.remove("hidden");
+
   $("editorActions").classList.add("hidden");
+
   $("trashActions").classList.remove("hidden");
 
   clearSelectedImage();
+
   selectedTrashIds.clear();
+
+  renderNotes();
+
   renderTrash();
 }
 
@@ -1010,8 +2540,11 @@ function showNotesView() {
   currentView = "notes";
 
   $("trashView").classList.add("hidden");
+
   $("editorView").classList.remove("hidden");
+
   $("trashActions").classList.add("hidden");
+
   $("editorActions").classList.remove("hidden");
 
   if (!getActiveNote() && notes.length) {
@@ -1021,8 +2554,15 @@ function showNotesView() {
   renderNotes();
 }
 
+/* ============================================================
+   24. KOSZ — RENDEROWANIE
+   ============================================================ */
+
 function renderTrash() {
   const list = $("trashList");
+
+  if (!list) return;
+
   list.innerHTML = "";
 
   $("emptyTrashMessage").classList.toggle(
@@ -1032,75 +2572,219 @@ function renderTrash() {
 
   trash.forEach(note => {
     const item = document.createElement("div");
+
     item.className = "trash-item";
 
+    item.dataset.noteId = note.id;
+
+    item.style.cursor = "pointer";
+
+    item.title = "Kliknij, aby przywrócić notatkę";
+
     const checkbox = document.createElement("input");
+
     checkbox.type = "checkbox";
+
     checkbox.checked = selectedTrashIds.has(note.id);
 
     checkbox.addEventListener("change", () => {
-      if (checkbox.checked) selectedTrashIds.add(note.id);
-      else selectedTrashIds.delete(note.id);
+      if (checkbox.checked) {
+        selectedTrashIds.add(note.id);
+      } else {
+        selectedTrashIds.delete(note.id);
+      }
 
       updateTrashSelection();
     });
 
     const info = document.createElement("div");
+
     info.className = "trash-info";
 
     const title = document.createElement("strong");
-    title.textContent = note.title || "Bez tytułu";
+
+    title.textContent =
+      note.title || "Bez tytułu";
 
     const preview = document.createElement("span");
+
     preview.textContent = getPreview(note.content);
 
     info.append(title, preview);
 
     const restore = document.createElement("button");
-    restore.className = "restore-button";
-    restore.textContent = "Przywróć";
-    restore.addEventListener("click", () => restoreNote(note.id));
 
-    item.append(checkbox, info, restore);
+    restore.className = "restore-button";
+
+    restore.type = "button";
+
+    restore.textContent = "Przywróć";
+
+    item.append(
+      checkbox,
+      info,
+      restore
+    );
+
     list.appendChild(item);
   });
 
+  list.onclick = event => {
+    const checkbox = event.target.closest(
+      "input[type='checkbox']"
+    );
+
+    if (checkbox) return;
+
+    const item = event.target.closest(".trash-item");
+
+    if (!item) return;
+
+    openTrashNote(item.dataset.noteId);
+  };
+
   updateTrashSelection();
 }
+
+/* ============================================================
+   25. KOSZ — ZAZNACZANIE
+   ============================================================ */
 
 function updateTrashSelection() {
   $("selectedTrashCount").textContent =
     `${selectedTrashIds.size} zaznaczonych`;
 
-  $("deleteSelectedTrash").disabled = selectedTrashIds.size === 0;
+  $("deleteSelectedTrash").disabled =
+    selectedTrashIds.size === 0;
+
   updateCounts();
 }
 
-function restoreNote(id) {
-  const note = trash.find(item => item.id === id);
-  if (!note) return;
+function selectAllTrash() {
+  selectedTrashIds = new Set(
+    trash.map(note => note.id)
+  );
 
-  delete note.deletedAt;
-
-  notes.unshift(normalizeNote(note));
-  trash = trash.filter(item => item.id !== id);
-
-  saveNotes();
-  saveTrash();
   renderTrash();
 }
+
+function deselectAllTrash() {
+  selectedTrashIds.clear();
+
+  renderTrash();
+}
+
+function toggleTrashSelection(id) {
+  if (selectedTrashIds.has(id)) {
+    selectedTrashIds.delete(id);
+  } else {
+    selectedTrashIds.add(id);
+  }
+
+  updateTrashSelection();
+}
+
+/* ============================================================
+   26. KOSZ — PRZYWRACANIE
+   ============================================================ */
+
+function openTrashNote(id) {
+  const index = trash.findIndex(
+    item => String(item.id) === String(id)
+  );
+
+  if (index === -1) return;
+
+  const restored = {
+    ...trash[index]
+  };
+
+  trash.splice(index, 1);
+
+  const restoredNote = normalizeNote(restored);
+
+  notes.unshift(restoredNote);
+
+  clearTimeout(saveTimer);
+
+  saveTimer = null;
+
+  selectedTrashIds.clear();
+
+  currentView = "notes";
+
+  $("trashView").classList.add("hidden");
+
+  $("editorView").classList.remove("hidden");
+
+  $("editorActions").classList.remove("hidden");
+
+  $("trashActions").classList.add("hidden");
+
+  saveNotes();
+
+  saveTrash();
+
+  openNote(restoredNote.id);
+
+  renderNotes();
+
+  renderTrash();
+
+  setSaveStatus("Notatka przywrócona! 🔓");
+}
+
+function restoreSelectedTrash() {
+  if (!selectedTrashIds.size) return;
+
+  const selected = trash.filter(note =>
+    selectedTrashIds.has(note.id)
+  );
+
+  selected.forEach(note => {
+    notes.unshift(
+      normalizeNote(note)
+    );
+  });
+
+  trash = trash.filter(note =>
+    !selectedTrashIds.has(note.id)
+  );
+
+  selectedTrashIds.clear();
+
+  saveNotes();
+
+  saveTrash();
+
+  renderTrash();
+
+  renderNotes();
+
+  setSaveStatus("Przywrócono zaznaczone notatki");
+}
+
+/* ============================================================
+   27. KOSZ — TRWAŁE USUWANIE
+   ============================================================ */
 
 function deleteSelectedTrash() {
   if (!selectedTrashIds.size) return;
 
   showModal(
     "Usunąć zaznaczone notatki?",
+
     `Czy na pewno trwale usunąć ${selectedTrashIds.size} zaznaczonych notatek? Tej operacji nie można cofnąć.`,
+
     () => {
-      trash = trash.filter(note => !selectedTrashIds.has(note.id));
+      trash = trash.filter(
+        note => !selectedTrashIds.has(note.id)
+      );
+
       selectedTrashIds.clear();
 
       saveTrash();
+
       renderTrash();
     }
   );
@@ -1111,22 +2795,30 @@ function emptyTrash() {
 
   showModal(
     "Opróżnić kosz?",
+
     "Wszystkie notatki w koszu zostaną trwale usunięte.",
+
     () => {
       trash = [];
+
       selectedTrashIds.clear();
 
       saveTrash();
+
       renderTrash();
     }
   );
 }
 
-/* OKNA I MENU */
+/* ============================================================
+   28. OKNA MODALNE
+   ============================================================ */
 
 function showModal(title, message, action) {
   $("modalTitle").textContent = title;
+
   $("modalMessage").textContent = message;
+
   modalAction = action;
 
   $("deleteModal").classList.remove("hidden");
@@ -1134,86 +2826,271 @@ function showModal(title, message, action) {
 
 function closeModal() {
   $("deleteModal").classList.add("hidden");
+
   modalAction = null;
 }
 
+function confirmModal() {
+  const action = modalAction;
+
+  closeModal();
+
+  if (action) {
+    action();
+  }
+}
+
+/* ============================================================
+   29. ZAZNACZENIE TEKSTU
+   ============================================================ */
+
 function saveSelection() {
   const selection = window.getSelection();
-  if (!selection || !selection.rangeCount) return;
 
-  savedRange = selection.getRangeAt(0).cloneRange();
+  if (!selection || !selection.rangeCount) {
+    return;
+  }
+
+  const range = selection.getRangeAt(0);
+
+  if (
+    !$("noteContent").contains(
+      range.commonAncestorContainer
+    )
+  ) {
+    return;
+  }
+
+  savedRange = range.cloneRange();
 }
 
 function restoreSelection() {
   if (!savedRange) return;
 
+  const editor = $("noteContent");
+
+  if (
+    !editor.contains(
+      savedRange.commonAncestorContainer
+    )
+  ) {
+    return;
+  }
+
   const selection = window.getSelection();
+
   selection.removeAllRanges();
+
   selection.addRange(savedRange);
 }
 
+/* ============================================================
+   30. KOLOR TEKSTU
+   ============================================================ */
+
 function applyTextColor(color) {
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
+
+  if (!isValidColor(color)) return;
+
   $("noteContent").focus();
+
   restoreSelection();
 
-  document.execCommand("foreColor", false, color);
+  document.execCommand(
+    "foreColor",
+    false,
+    color
+  );
 
   scheduleSave();
+
   closeMenus();
 }
 
-function setNoteColor(color) {
-  const note = getActiveNote();
-  if (!note) return;
-
-  note.color = color;
-  $("noteContent").style.backgroundColor = color;
-
-  scheduleSave();
-  closeMenus();
+function openTextColorMenu() {
+  toggleMenu($("textColorMenu"));
 }
+
+function openNoteColorMenu() {
+  toggleMenu($("noteColorMenu"));
+}
+
+/* ============================================================
+   31. ZAMYKANIE MENU
+   ============================================================ */
 
 function closeMenus() {
-  $("textColorMenu").classList.add("hidden");
-  $("noteColorMenu").classList.add("hidden");
-  $("contextMenu").classList.add("hidden");
+  $("textColorMenu")?.classList.add("hidden");
+
+  $("noteColorMenu")?.classList.add("hidden");
+
+  $("contextMenu")?.classList.add("hidden");
 }
 
 function toggleMenu(menu) {
+  if (!menu) return;
+
   const wasOpen = !menu.classList.contains("hidden");
 
   closeMenus();
 
-  if (!wasOpen) menu.classList.remove("hidden");
+  if (!wasOpen) {
+    menu.classList.remove("hidden");
+  }
 }
 
-/* LISTY I CHECKBOXY */
+function closeExportMenu() {
+  document.querySelectorAll(
+    ".note-more-menu"
+  ).forEach(menu => {
+    menu.classList.add("hidden");
+  });
+}
+
+/* ============================================================
+   32. FORMATOWANIE TEKSTU
+   ============================================================ */
+
+function executeEditorCommand(command) {
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
+
+  $("noteContent").focus();
+
+  restoreSelection();
+
+  document.execCommand(command);
+
+  scheduleSave();
+}
+
+function applyBold() {
+  executeEditorCommand("bold");
+}
+
+function applyItalic() {
+  executeEditorCommand("italic");
+}
+
+function applyUnderline() {
+  executeEditorCommand("underline");
+}
+
+function applyStrikeThrough() {
+  executeEditorCommand("strikeThrough");
+}
+
+function removeFormatting() {
+  executeEditorCommand("removeFormat");
+}
+
+/* ============================================================
+   33. LISTY
+   ============================================================ */
+
+function updateListTypeButtons() {
+  Object.entries(listButtons).forEach(
+    ([type, button]) => {
+      if (!button) return;
+
+      button.classList.toggle(
+        "active",
+        activeListType === type
+      );
+
+      button.setAttribute(
+        "aria-pressed",
+        activeListType === type
+          ? "true"
+          : "false"
+      );
+    }
+  );
+}
+
+function clearActiveListType() {
+  activeListType = "";
+
+  const note = getActiveNote();
+
+  if (note) {
+    note.listType = "";
+  }
+
+  updateListTypeButtons();
+}
+
+function setActiveListType(type) {
+  const validTypes = [
+    "bullet",
+    "number",
+    "checkbox",
+    "subpoint"
+  ];
+
+  if (!validTypes.includes(type)) return;
+
+  if (activeListType === type) {
+    activeListType = "";
+  } else {
+    activeListType = type;
+  }
+
+  const note = getActiveNote();
+
+  if (note) {
+    note.listType = activeListType;
+  }
+
+  updateListTypeButtons();
+
+  scheduleSave();
+}
 
 function insertList(type) {
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
+
   const editor = $("noteContent");
 
   editor.focus();
+
   restoreSelection();
 
   if (type === "checkbox") {
     insertCheckboxItem();
+
     return;
   }
 
-  if (type === "bullet" || type === "subpoint") {
+  if (
+    type === "bullet" ||
+    type === "subpoint"
+  ) {
     document.execCommand("insertUnorderedList");
 
     const selection = window.getSelection();
-    const node = selection && selection.anchorNode;
+
+    const node = selection?.anchorNode;
 
     const li = node && (
-      node.nodeType === 1 ? node : node.parentElement
+      node.nodeType === 1
+        ? node
+        : node.parentElement
     )?.closest("li");
 
     if (li) {
       li.style.listStyleType =
-        type === "subpoint" ? "circle" : "disc";
+        type === "subpoint"
+          ? "circle"
+          : "disc";
     }
+
   } else if (type === "number") {
     document.execCommand("insertOrderedList");
   }
@@ -1221,26 +3098,54 @@ function insertList(type) {
   scheduleSave();
 }
 
+/* ============================================================
+   34. CHECKBOXY
+   ============================================================ */
+
 function insertCheckboxItem(afterLine = null) {
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
+
   const editor = $("noteContent");
 
   const line = document.createElement("div");
+
   line.className = "check-line";
 
   const checkbox = document.createElement("input");
+
   checkbox.type = "checkbox";
+
   checkbox.contentEditable = "false";
-  checkbox.setAttribute("contenteditable", "false");
+
+  checkbox.setAttribute(
+    "contenteditable",
+    "false"
+  );
 
   const text = document.createElement("span");
+
   text.contentEditable = "true";
+
   text.className = "check-text";
+
   text.textContent = "\u200B";
 
-  line.append(checkbox, text);
+  line.append(
+    checkbox,
+    text
+  );
 
-  if (afterLine && afterLine.parentNode) {
-    afterLine.parentNode.insertBefore(line, afterLine.nextSibling);
+  if (
+    afterLine &&
+    afterLine.parentNode
+  ) {
+    afterLine.parentNode.insertBefore(
+      line,
+      afterLine.nextSibling
+    );
+
   } else {
     const selection = window.getSelection();
 
@@ -1250,28 +3155,41 @@ function insertCheckboxItem(afterLine = null) {
       editor.contains(selection.anchorNode)
     ) {
       const range = selection.getRangeAt(0);
+
       range.deleteContents();
+
       range.insertNode(line);
+
     } else {
       editor.appendChild(line);
     }
   }
 
   focusCheckboxText(text);
+
   scheduleSave();
 }
 
 function focusCheckboxText(text) {
   if (!text.firstChild) {
-    text.appendChild(document.createTextNode("\u200B"));
+    text.appendChild(
+      document.createTextNode("\u200B")
+    );
   }
 
   const range = document.createRange();
-  range.setStart(text.firstChild, text.firstChild.length);
+
+  range.setStart(
+    text.firstChild,
+    text.firstChild.length
+  );
+
   range.collapse(true);
 
   const selection = window.getSelection();
+
   selection.removeAllRanges();
+
   selection.addRange(range);
 
   savedRange = range.cloneRange();
@@ -1279,24 +3197,40 @@ function focusCheckboxText(text) {
 
 function getCheckboxTextFromSelection() {
   const selection = window.getSelection();
-  if (!selection || !selection.anchorNode) return null;
+
+  if (
+    !selection ||
+    !selection.anchorNode
+  ) {
+    return null;
+  }
 
   const node = selection.anchorNode;
-  const element = node.nodeType === Node.ELEMENT_NODE
-    ? node
-    : node.parentElement;
+
+  const element =
+    node.nodeType === Node.ELEMENT_NODE
+      ? node
+      : node.parentElement;
 
   if (!element) return null;
 
   const text = element.closest(".check-text");
-  return text && $("noteContent").contains(text) ? text : null;
+
+  return (
+    text &&
+    $("noteContent").contains(text)
+  )
+    ? text
+    : null;
 }
 
 function handleCheckboxEnter(event, checkText) {
   event.preventDefault();
+
   event.stopImmediatePropagation();
 
   const line = checkText.closest(".check-line");
+
   if (!line) return;
 
   if (event.shiftKey) {
@@ -1304,38 +3238,55 @@ function handleCheckboxEnter(event, checkText) {
 
     if (selection && selection.rangeCount) {
       const range = selection.getRangeAt(0);
+
       range.deleteContents();
 
       const br = document.createElement("br");
+
       range.insertNode(br);
+
       range.setStartAfter(br);
+
       range.collapse(true);
 
       selection.removeAllRanges();
+
       selection.addRange(range);
     }
 
     scheduleSave();
+
     return;
   }
 
-  const text = checkText.textContent.replace(/\u200B/g, "").trim();
+  const text = checkText.textContent
+    .replace(/\u200B/g, "")
+    .trim();
 
   if (!text) {
     const parent = line.parentNode;
+
     if (!parent) return;
 
     const next = document.createElement("div");
+
     next.innerHTML = "<br>";
 
-    parent.insertBefore(next, line.nextSibling);
+    parent.insertBefore(
+      next,
+      line.nextSibling
+    );
+
     line.remove();
 
     clearActiveListType();
 
     $("noteContent").focus();
+
     placeCaretInside(next);
+
     scheduleSave();
+
     return;
   }
 
@@ -1344,142 +3295,220 @@ function handleCheckboxEnter(event, checkText) {
 
 function placeCaretInside(element) {
   const range = document.createRange();
+
   range.selectNodeContents(element);
+
   range.collapse(true);
 
   const selection = window.getSelection();
+
   selection.removeAllRanges();
+
   selection.addRange(range);
 
   savedRange = range.cloneRange();
 }
 
+function getCurrentListItem() {
+  const selection = window.getSelection();
+
+  if (
+    !selection ||
+    !selection.anchorNode
+  ) {
+    return null;
+  }
+
+  const element =
+    selection.anchorNode.nodeType === 1
+      ? selection.anchorNode
+      : selection.anchorNode.parentElement;
+
+  return element?.closest("li") || null;
+}
+
 function handleEmptyListItem(event, item) {
   event.preventDefault();
+
   event.stopImmediatePropagation();
 
   const list = item.parentElement;
+
   if (!list) return;
 
   const parent = list.parentElement;
+
   if (!parent) return;
 
   const newLine = document.createElement("div");
+
   newLine.innerHTML = "<br>";
 
   item.remove();
 
   if (!list.children.length) {
     parent.insertBefore(newLine, list);
+
     list.remove();
+
   } else {
-    parent.insertBefore(newLine, list.nextSibling);
+    parent.insertBefore(
+      newLine,
+      list.nextSibling
+    );
   }
 
   clearActiveListType();
 
   $("noteContent").focus();
+
   placeCaretInside(newLine);
+
   scheduleSave();
 }
 
+/* ============================================================
+   35. KLAWISZE EDYTORA
+   ============================================================ */
+
 function handleEditorKeydown(event) {
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
+
   if (event.key !== "Enter") return;
 
   const checkText = getCheckboxTextFromSelection();
 
   if (checkText) {
     handleCheckboxEnter(event, checkText);
+
     return;
   }
 
   const target = event.target;
-  const targetElement = target instanceof Element
-    ? target
-    : target.parentElement;
 
-  const targetCheckText = targetElement?.closest(".check-text");
+  const targetElement =
+    target instanceof Element
+      ? target
+      : target.parentElement;
+
+  const targetCheckText =
+    targetElement?.closest(".check-text");
 
   if (targetCheckText) {
-    handleCheckboxEnter(event, targetCheckText);
+    handleCheckboxEnter(
+      event,
+      targetCheckText
+    );
+
     return;
   }
 
   const item = getCurrentListItem();
 
-  if (item && !item.textContent.trim()) {
+  if (
+    item &&
+    !item.textContent.trim()
+  ) {
     handleEmptyListItem(event, item);
   }
 }
 
-function getCurrentListItem() {
-  const selection = window.getSelection();
-  if (!selection || !selection.anchorNode) return null;
-
-  const element = selection.anchorNode.nodeType === 1
-    ? selection.anchorNode
-    : selection.anchorNode.parentElement;
-
-  return element?.closest("li");
-}
-
-/* MENU PPM */
+/* ============================================================
+   36. MENU KONTEKSTOWE
+   ============================================================ */
 
 function handleContextMenu(event) {
-  if (!event.target.closest("#noteContent")) return;
+  if (!event.target.closest("#noteContent")) {
+    return;
+  }
+
+  const note = getActiveNote();
+
+  if (!note || note.locked) return;
 
   event.preventDefault();
+
   saveSelection();
 
   const menu = $("contextMenu");
+
   menu.classList.remove("hidden");
 
-  const x = Math.min(event.clientX, window.innerWidth - 220);
-  const y = Math.min(event.clientY, window.innerHeight - 230);
+  const width = menu.offsetWidth || 220;
+
+  const height = menu.offsetHeight || 230;
+
+  const x = clamp(
+    event.clientX,
+    0,
+    window.innerWidth - width
+  );
+
+  const y = clamp(
+    event.clientY,
+    0,
+    window.innerHeight - height
+  );
 
   menu.style.left = `${x}px`;
+
   menu.style.top = `${y}px`;
 }
 
-/* EKSPORT NOTATEK */
-
-function closeExportMenu() {
-  document.querySelectorAll(".note-more-menu").forEach(menu => {
-    menu.classList.add("hidden");
-  });
-}
+/* ============================================================
+   37. EKSPORT JSON
+   ============================================================ */
 
 function exportNotes(noteList, fileName) {
   if (!noteList.length) {
     setSaveStatus("Brak notatek do eksportu");
+
     return;
   }
 
   const data = {
     app: "Notatnik",
-    version: 1,
+
+    version: 2,
+
     exportedAt: new Date().toISOString(),
-    notes: noteList.map(note => ({ ...note }))
+
+    notes: noteList.map(note => ({
+      ...note
+    }))
   };
 
   const blob = new Blob(
-    [JSON.stringify(data, null, 2)],
-    { type: "application/json;charset=utf-8" }
+    [
+      JSON.stringify(data, null, 2)
+    ],
+    {
+      type: "application/json;charset=utf-8"
+    }
   );
 
   const url = URL.createObjectURL(blob);
+
   const link = document.createElement("a");
 
   link.href = url;
+
   link.download = fileName;
 
   document.body.appendChild(link);
+
   link.click();
+
   link.remove();
 
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
 
   setSaveStatus("Notatki wyeksportowane!");
+
   closeExportMenu();
 }
 
@@ -1489,17 +3518,20 @@ function exportCurrentNote() {
   saveActiveNote();
 
   const note = getActiveNote();
+
   if (!note) return;
 
-  const safeTitle = (note.title || "Bez_tytulu")
+  const safeTitle = (
+    note.title || "Bez_tytulu"
+  )
     .replace(/[\\/:*?"<>|]/g, "_")
     .trim()
     .replace(/\s+/g, "_")
-    .slice(0, 60) || "Bez_tytulu";
+    .slice(0, 60);
 
   exportNotes(
     [note],
-    `Notatnik_${safeTitle}.json`
+    `Notatnik_${safeTitle || "Bez_tytulu"}.json`
   );
 }
 
@@ -1514,23 +3546,46 @@ function exportAllNotes() {
   );
 }
 
-/* IMPORT NOTATEK */
+function exportTrash() {
+  exportNotes(
+    trash,
+    `Notatnik_kosz_${new Date().toISOString().slice(0, 10)}.json`
+  );
+}
+
+/* ============================================================
+   38. WALIDACJA IMPORTU
+   ============================================================ */
 
 function validateImportedData(data) {
-  if (!data || typeof data !== "object") {
+  if (
+    !data ||
+    typeof data !== "object"
+  ) {
     throw new Error("Nieprawidłowy plik JSON.");
   }
 
-  if (data.app !== "Notatnik" || !Array.isArray(data.notes)) {
-    throw new Error("To nie jest plik eksportu Notatnika.");
+  if (
+    data.app !== "Notatnik" ||
+    !Array.isArray(data.notes)
+  ) {
+    throw new Error(
+      "To nie jest plik eksportu Notatnika."
+    );
   }
 
-  if (data.notes.length === 0) {
-    throw new Error("Plik nie zawiera żadnych notatek.");
+  if (!data.notes.length) {
+    throw new Error(
+      "Plik nie zawiera żadnych notatek."
+    );
   }
 
-  if (data.notes.length > 500) {
-    throw new Error("Plik zawiera zbyt dużo notatek (maks. 500).");
+  if (
+    data.notes.length > MAX_IMPORTED_NOTES
+  ) {
+    throw new Error(
+      `Plik zawiera zbyt dużo notatek (maks. ${MAX_IMPORTED_NOTES}).`
+    );
   }
 
   return data.notes.map(note => {
@@ -1540,37 +3595,51 @@ function validateImportedData(data) {
       typeof note.title !== "string" ||
       typeof note.content !== "string"
     ) {
-      throw new Error("Plik zawiera nieprawidłową notatkę.");
+      throw new Error(
+        "Plik zawiera nieprawidłową notatkę."
+      );
     }
 
-    return {
-      id: typeof note.id === "string" ? note.id : makeId(),
+    return normalizeNote({
+      id: makeId(),
+
       title: note.title,
+
       content: note.content,
-      color: typeof note.color === "string" &&
-        /^#[0-9a-fA-F]{6}$/.test(note.color)
-          ? note.color
-          : "#171923",
-      listType: ["", "bullet", "number", "checkbox", "subpoint"]
-        .includes(note.listType) ? note.listType : "",
-      created: Number.isFinite(note.created)
-        ? note.created : Date.now(),
-      updated: Number.isFinite(note.updated)
-        ? note.updated : Date.now()
-    };
+
+      color: note.color,
+
+      listType: note.listType,
+
+      created: note.created,
+
+      updated: note.updated,
+
+      locked: false
+    });
   });
 }
+
+/* ============================================================
+   39. IMPORT PLIKU
+   ============================================================ */
 
 async function importNotesFromFile(file, targetNoteId) {
   if (!file) return;
 
   if (!targetNoteId) {
-    setSaveStatus("Nie wybrano notatki do podmiany.");
+    setSaveStatus(
+      "Nie wybrano notatki do podmiany."
+    );
+
     return;
   }
 
-  if (file.size > 25 * 1024 * 1024) {
-    setSaveStatus("Plik jest za duży (maks. 25 MB).");
+  if (file.size > MAX_IMPORT_SIZE) {
+    setSaveStatus(
+      "Plik jest za duży (maks. 25 MB)."
+    );
+
     return;
   }
 
@@ -1578,82 +3647,96 @@ async function importNotesFromFile(file, targetNoteId) {
     setSaveStatus("Sprawdzanie pliku...");
 
     const text = await file.text();
-    const data = JSON.parse(text);
-    const importedNotes = validateImportedData(data);
 
-    // Używamy pierwszej notatki z pliku.
+    const data = JSON.parse(text);
+
+    const importedNotes =
+      validateImportedData(data);
+
     const importedNote = importedNotes[0];
 
-    const targetNote = notes.find(
-      note => note.id === targetNoteId
-    );
+    const targetNote = getNoteById(targetNoteId);
 
     if (!targetNote) {
-      throw new Error("Nie znaleziono notatki do podmiany.");
+      throw new Error(
+        "Nie znaleziono notatki do podmiany."
+      );
     }
 
-    // Zapisujemy aktualne zmiany w edytorze.
-    saveActiveNote();
+    if (targetNote.locked) {
+      throw new Error(
+        "Nie można podmienić zablokowanej notatki."
+      );
+    }
 
-    const targetTitle = targetNote.title || "Bez tytułu";
+    saveActiveNote();
 
     showModal(
       "Podmienić notatkę?",
-      `UWAGA! Notatka "${targetTitle}" zostanie całkowicie zastąpiona zawartością "${importedNote.title || "Bez tytułu"}" z pliku JSON. Obecna treść zostanie utracona. Czy na pewno chcesz kontynuować?`,
-      () => {
-        const previousNote = { ...targetNote };
 
-        Object.assign(targetNote, {
-          title: importedNote.title,
-          content: importedNote.content,
-          color: importedNote.color,
-          listType: importedNote.listType,
-          updated: Date.now()
-        });
+      `Notatka "${targetNote.title || "Bez tytułu"}" zostanie zastąpiona zawartością "${importedNote.title || "Bez tytułu"}". Czy kontynuować?`,
+
+      () => {
+        const previousNote = cloneNote(targetNote);
+
+        Object.assign(
+          targetNote,
+          {
+            title: importedNote.title,
+
+            content: importedNote.content,
+
+            color: importedNote.color,
+
+            listType: importedNote.listType,
+
+            updated: getTimestamp()
+          }
+        );
 
         if (!saveNotes()) {
-          Object.assign(targetNote, previousNote);
+          Object.assign(
+            targetNote,
+            previousNote
+          );
+
           renderNotes();
-          setSaveStatus("Nie udało się podmienić notatki.");
+
+          setSaveStatus(
+            "Nie udało się podmienić notatki."
+          );
+
           return;
         }
 
-        // Usuwamy starą historię cofania.
         noteHistories.delete(targetNoteId);
 
-        // Odświeżamy edytor, jeśli podmieniana notatka jest otwarta.
         if (activeNoteId === targetNoteId) {
-          clearTimeout(saveTimer);
-          saveTimer = null;
-
-          activeListType = targetNote.listType || "";
-
-          $("noteTitle").value = targetNote.title;
-          $("noteContent").innerHTML = targetNote.content;
-          $("noteContent").style.backgroundColor = targetNote.color;
-
-          $("noteDate").textContent =
-            `Ostatnia edycja: ${formatDate(targetNote.updated)}`;
-
-          clearSelectedImage();
-          updateImageLayout();
-          updateListTypeButtons();
-
-          getHistory();
+          openNote(targetNoteId);
         }
 
         renderNotes();
+
         closeExportMenu();
 
-        setSaveStatus("Notatka została podmieniona!");
+        setSaveStatus(
+          "Notatka została podmieniona!"
+        );
       }
     );
 
   } catch (error) {
     console.error("Błąd importu:", error);
-    setSaveStatus("Import nieudany: " + error.message);
+
+    setSaveStatus(
+      "Import nieudany: " + error.message
+    );
   }
 }
+
+/* ============================================================
+   40. IMPORT — POLE PLIKU
+   ============================================================ */
 
 function initExportEvents() {
   if ($("importFileInput")) return;
@@ -1661,25 +3744,34 @@ function initExportEvents() {
   const fileInput = document.createElement("input");
 
   fileInput.id = "importFileInput";
+
   fileInput.type = "file";
+
   fileInput.accept = ".json,application/json";
+
   fileInput.hidden = true;
 
-  fileInput.addEventListener("change", async () => {
-    const file = fileInput.files?.[0];
-    const targetId = pendingImportNoteId;
+  fileInput.addEventListener(
+    "change",
+    async () => {
+      const file = fileInput.files?.[0];
 
-    // Czyścimy cel importu, żeby nie został użyty ponownie.
-    pendingImportNoteId = null;
+      const targetId = pendingImportNoteId;
 
-    if (file) {
-      await importNotesFromFile(file, targetId);
-    } else {
-      setSaveStatus("Nie wybrano pliku.");
+      pendingImportNoteId = null;
+
+      if (file) {
+        await importNotesFromFile(
+          file,
+          targetId
+        );
+      } else {
+        setSaveStatus("Nie wybrano pliku.");
+      }
+
+      fileInput.value = "";
     }
-
-    fileInput.value = "";
-  });
+  );
 
   document.body.appendChild(fileInput);
 
@@ -1693,195 +3785,831 @@ function initExportEvents() {
   });
 }
 
-/* ZDARZENIA */
+/* ============================================================
+   41. MENU KONTEKSTOWE — PRZYCISKI
+   ============================================================ */
+
+function initContextMenuEvents() {
+  $("contextColor")?.addEventListener("click", () => {
+    $("contextMenu").classList.add("hidden");
+
+    toggleMenu($("textColorMenu"));
+  });
+
+  $("contextBullet")?.addEventListener("click", () => {
+    setActiveListType("bullet");
+
+    if (activeListType) {
+      insertList("bullet");
+    }
+
+    closeMenus();
+  });
+
+  $("contextNumber")?.addEventListener("click", () => {
+    setActiveListType("number");
+
+    if (activeListType) {
+      insertList("number");
+    }
+
+    closeMenus();
+  });
+
+  $("contextCheckbox")?.addEventListener("click", () => {
+    setActiveListType("checkbox");
+
+    if (activeListType) {
+      insertList("checkbox");
+    }
+
+    closeMenus();
+  });
+
+  $("contextSubpoint")?.addEventListener("click", () => {
+    setActiveListType("subpoint");
+
+    if (activeListType) {
+      insertList("subpoint");
+    }
+
+    closeMenus();
+  });
+}
+
+/* ============================================================
+   42. GŁÓWNE ZDARZENIA
+   ============================================================ */
 
 function initEvents() {
-  $("newNote").addEventListener("click", createNote);
-  $("search").addEventListener("input", renderNotes);
+  $("newNote")?.addEventListener(
+    "click",
+    createNote
+  );
 
-  $("noteTitle").addEventListener("input", scheduleSave);
-  $("noteContent").addEventListener("input", scheduleSave);
+  $("noteTitle")?.addEventListener(
+    "input",
+    scheduleSave
+  );
 
-  $("noteContent").addEventListener(
+  $("noteContent")?.addEventListener(
+    "input",
+    scheduleSave
+  );
+
+  $("noteContent")?.addEventListener(
     "keydown",
     handleEditorKeydown,
     true
   );
 
-  $("noteContent").addEventListener(
+  $("noteContent")?.addEventListener(
     "contextmenu",
     handleContextMenu
   );
 
-  document.addEventListener("keydown", handleUndoRedo, true);
+  document.addEventListener(
+    "keydown",
+    handleUndoRedo,
+    true
+  );
 
-  $("noteContent").addEventListener("change", event => {
-    if (event.target.matches(".check-line input[type='checkbox']")) {
-      syncCheckboxStates();
-      scheduleSave();
+  $("noteContent")?.addEventListener(
+    "change",
+    event => {
+      if (
+        event.target.matches(
+          ".check-line input[type='checkbox']"
+        )
+      ) {
+        syncCheckboxStates();
+
+        scheduleSave();
+      }
     }
-  });
+  );
 
-  $("deleteNote").addEventListener("click", moveActiveNoteToTrash);
-  $("openTrash").addEventListener("click", showTrashView);
-  $("backToNotes").addEventListener("click", showNotesView);
+  $("deleteNote")?.addEventListener(
+    "click",
+    moveActiveNoteToTrash
+  );
 
-  $("deleteSelectedTrash").addEventListener(
+  $("openTrash")?.addEventListener(
+    "click",
+    showTrashView
+  );
+
+  $("deleteSelectedTrash")?.addEventListener(
     "click",
     deleteSelectedTrash
   );
 
-  $("emptyTrash").addEventListener("click", emptyTrash);
-  $("cancelDelete").addEventListener("click", closeModal);
+  $("emptyTrash")?.addEventListener(
+    "click",
+    emptyTrash
+  );
 
-  $("confirmDelete").addEventListener("click", () => {
-    const action = modalAction;
-    closeModal();
-    if (action) action();
+  $("cancelDelete")?.addEventListener(
+    "click",
+    closeModal
+  );
+
+  $("confirmDelete")?.addEventListener(
+    "click",
+    confirmModal
+  );
+
+  $("deleteModal")?.addEventListener(
+    "click",
+    event => {
+      if (event.target === $("deleteModal")) {
+        closeModal();
+      }
+    }
+  );
+
+  /* FORMATOWANIE */
+
+  document.querySelectorAll(
+    "[data-command]"
+  ).forEach(button => {
+    button.addEventListener(
+      "mousedown",
+      event => event.preventDefault()
+    );
+
+    button.addEventListener(
+      "click",
+      () => {
+        executeEditorCommand(
+          button.dataset.command
+        );
+      }
+    );
   });
 
-  $("deleteModal").addEventListener("click", event => {
-    if (event.target === $("deleteModal")) closeModal();
-  });
+  /* ROZMIAR CZCIONKI */
 
-  document.querySelectorAll("[data-command]").forEach(button => {
-    button.addEventListener("mousedown", event => {
-      event.preventDefault();
-    });
-
-    button.addEventListener("click", () => {
-      $("noteContent").focus();
-      restoreSelection();
-
-      document.execCommand(button.dataset.command);
-      scheduleSave();
-    });
-  });
-
-  $("fontSmallerButton").addEventListener(
+  $("fontSmallerButton")?.addEventListener(
     "mousedown",
     event => event.preventDefault()
   );
 
-  $("fontBiggerButton").addEventListener(
+  $("fontBiggerButton")?.addEventListener(
     "mousedown",
     event => event.preventDefault()
   );
 
-  $("fontSmallerButton").addEventListener(
+  $("fontSmallerButton")?.addEventListener(
     "click",
     () => changeSelectedFontSize(-1)
   );
 
-  $("fontBiggerButton").addEventListener(
+  $("fontBiggerButton")?.addEventListener(
     "click",
     () => changeSelectedFontSize(1)
   );
 
-  document.querySelectorAll("[data-list-type]").forEach(button => {
-    button.addEventListener("mousedown", event => {
-      event.preventDefault();
-    });
+  /* LISTY */
 
-    button.addEventListener("click", () => {
-      setActiveListType(button.dataset.listType);
+  document.querySelectorAll(
+    "[data-list-type]"
+  ).forEach(button => {
+    button.addEventListener(
+      "mousedown",
+      event => event.preventDefault()
+    );
 
-      if (activeListType) insertList(activeListType);
-    });
+    button.addEventListener(
+      "click",
+      () => {
+        setActiveListType(
+          button.dataset.listType
+        );
+
+        if (activeListType) {
+          insertList(activeListType);
+        }
+      }
+    );
   });
 
-  $("noteColorButton").addEventListener(
+  /* PALETA */
+
+  $("noteColorButton")?.addEventListener(
     "click",
-    () => toggleMenu($("noteColorMenu"))
+    openNoteColorMenu
   );
 
-  $("textColorButton").addEventListener("mousedown", saveSelection);
-
-  $("textColorButton").addEventListener(
-    "click",
-    () => toggleMenu($("textColorMenu"))
+  $("textColorButton")?.addEventListener(
+    "mousedown",
+    saveSelection
   );
 
-  document.querySelectorAll("[data-text-color]").forEach(button => {
-    button.addEventListener("mousedown", event => {
-      event.preventDefault();
-    });
+  $("textColorButton")?.addEventListener(
+    "click",
+    openTextColorMenu
+  );
 
-    button.addEventListener("click", () => {
-      applyTextColor(button.dataset.textColor);
-    });
+  /* KOLOR TEKSTU */
+
+  document.querySelectorAll(
+    "[data-text-color]"
+  ).forEach(button => {
+    button.addEventListener(
+      "mousedown",
+      event => event.preventDefault()
+    );
+
+    button.addEventListener(
+      "click",
+      () => {
+        applyTextColor(
+          button.dataset.textColor
+        );
+      }
+    );
   });
 
-  document.querySelectorAll("[data-note-color]").forEach(button => {
-    button.addEventListener("click", () => {
-      setNoteColor(button.dataset.noteColor);
-    });
-  });
+  /* KOLOR NOTATKI */
 
-  $("contextColor").addEventListener("click", () => {
-    $("contextMenu").classList.add("hidden");
-    toggleMenu($("textColorMenu"));
-  });
+  initNoteColorPalette();
 
-  $("contextBullet").addEventListener("click", () => {
-    setActiveListType("bullet");
-    if (activeListType) insertList("bullet");
-    closeMenus();
-  });
+  /* MENU KONTEKSTOWE */
 
-  $("contextNumber").addEventListener("click", () => {
-    setActiveListType("number");
-    if (activeListType) insertList("number");
-    closeMenus();
-  });
+  initContextMenuEvents();
 
-  $("contextCheckbox").addEventListener("click", () => {
-    setActiveListType("checkbox");
-    if (activeListType) insertList("checkbox");
-    closeMenus();
-  });
+  /* ZAZNACZENIE */
 
-  $("contextSubpoint").addEventListener("click", () => {
-    setActiveListType("subpoint");
-    if (activeListType) insertList("subpoint");
-    closeMenus();
-  });
+  document.addEventListener(
+    "selectionchange",
+    () => {
+      const selection = window.getSelection();
 
-  document.addEventListener("selectionchange", () => {
-    const selection = window.getSelection();
-
-    if (
-      selection &&
-      selection.rangeCount &&
-      $("noteContent").contains(selection.anchorNode)
-    ) {
-      saveSelection();
+      if (
+        selection &&
+        selection.rangeCount &&
+        $("noteContent")?.contains(
+          selection.anchorNode
+        )
+      ) {
+        saveSelection();
+      }
     }
-  });
+  );
 
-  document.addEventListener("click", event => {
-    if (
-      !event.target.closest(".color-menu") &&
-      !event.target.closest("#noteColorButton") &&
-      !event.target.closest("#textColorButton") &&
-      !event.target.closest("#contextMenu")
-    ) {
-      closeMenus();
+  /* ZAMYKANIE MENU */
+
+  document.addEventListener(
+    "click",
+    event => {
+      if (
+        !event.target.closest(".color-menu") &&
+        !event.target.closest("#noteColorButton") &&
+        !event.target.closest("#textColorButton") &&
+        !event.target.closest("#contextMenu")
+      ) {
+        closeMenus();
+      }
     }
-  });
+  );
 
-  window.addEventListener("beforeunload", saveActiveNote);
+  /* ZAPIS PRZED ZAMKNIĘCIEM */
+
+  window.addEventListener(
+    "beforeunload",
+    () => {
+      saveActiveNote();
+    }
+  );
 }
+
+/* ============================================================
+   43. PRÓBNIK KOLORÓW TEKSTU
+   ============================================================ */
+
+function initTextColorPicker() {
+  const spectrum = $("colorSpectrum");
+
+  const cursor = $("colorCursor");
+
+  const hueSlider = $("colorHue");
+
+  const hexInput = $("colorHex");
+
+  const rgbOutput = $("colorRgb");
+
+  const preview = $("colorPreview");
+
+  const applyButton = $("applyTextColor");
+
+  if (
+    !spectrum ||
+    !cursor ||
+    !hueSlider ||
+    !hexInput ||
+    !rgbOutput ||
+    !preview ||
+    !applyButton
+  ) {
+    return;
+  }
+
+  let hue = 220;
+
+  let saturation = 0.51;
+
+  let value = 1;
+
+  let currentColor = "#7EB6FF";
+
+  let dragging = false;
+
+  function hsvToRgb(h, s, v) {
+    const c = v * s;
+
+    const x = c * (
+      1 - Math.abs((h / 60) % 2 - 1)
+    );
+
+    const m = v - c;
+
+    let r = 0;
+    let g = 0;
+    let b = 0;
+
+    if (h < 60) {
+      [r, g, b] = [c, x, 0];
+    } else if (h < 120) {
+      [r, g, b] = [x, c, 0];
+    } else if (h < 180) {
+      [r, g, b] = [0, c, x];
+    } else if (h < 240) {
+      [r, g, b] = [0, x, c];
+    } else if (h < 300) {
+      [r, g, b] = [x, 0, c];
+    } else {
+      [r, g, b] = [c, 0, x];
+    }
+
+    return [
+      Math.round((r + m) * 255),
+      Math.round((g + m) * 255),
+      Math.round((b + m) * 255)
+    ];
+  }
+
+  function rgbToHsv(r, g, b) {
+    r /= 255;
+    g /= 255;
+    b /= 255;
+
+    const max = Math.max(r, g, b);
+
+    const min = Math.min(r, g, b);
+
+    const delta = max - min;
+
+    let h = 0;
+
+    if (delta !== 0) {
+      if (max === r) {
+        h = 60 * (
+          ((g - b) / delta) % 6
+        );
+      } else if (max === g) {
+        h = 60 * (
+          (b - r) / delta + 2
+        );
+      } else {
+        h = 60 * (
+          (r - g) / delta + 4
+        );
+      }
+    }
+
+    if (h < 0) h += 360;
+
+    return {
+      h,
+      s: max === 0 ? 0 : delta / max,
+      v: max
+    };
+  }
+
+  function rgbToHex(r, g, b) {
+    return "#" + [
+      r,
+      g,
+      b
+    ]
+      .map(value =>
+        value.toString(16).padStart(2, "0")
+      )
+      .join("")
+      .toUpperCase();
+  }
+
+  function updateColor() {
+    const [r, g, b] = hsvToRgb(
+      hue,
+      saturation,
+      value
+    );
+
+    currentColor = rgbToHex(r, g, b);
+
+    spectrum.style.background = `
+      linear-gradient(to top, #000, transparent),
+      linear-gradient(to right, #fff, transparent),
+      hsl(${hue}, 100%, 50%)
+    `;
+
+    cursor.style.left =
+      `${saturation * 100}%`;
+
+    cursor.style.top =
+      `${(1 - value) * 100}%`;
+
+    preview.style.backgroundColor =
+      currentColor;
+
+    hexInput.value = currentColor;
+
+    rgbOutput.textContent =
+      `RGB: ${r}, ${g}, ${b}`;
+  }
+
+  function selectSpectrumPosition(event) {
+    const rect = spectrum.getBoundingClientRect();
+
+    saturation = clamp(
+      (event.clientX - rect.left) / rect.width,
+      0,
+      1
+    );
+
+    value = 1 - clamp(
+      (event.clientY - rect.top) / rect.height,
+      0,
+      1
+    );
+
+    updateColor();
+  }
+
+  spectrum.addEventListener(
+    "pointerdown",
+    event => {
+      dragging = true;
+
+      spectrum.setPointerCapture(
+        event.pointerId
+      );
+
+      selectSpectrumPosition(event);
+    }
+  );
+
+  spectrum.addEventListener(
+    "pointermove",
+    event => {
+      if (!dragging) return;
+
+      selectSpectrumPosition(event);
+    }
+  );
+
+  spectrum.addEventListener(
+    "pointerup",
+    () => {
+      dragging = false;
+    }
+  );
+
+  spectrum.addEventListener(
+    "pointercancel",
+    () => {
+      dragging = false;
+    }
+  );
+
+  hueSlider.addEventListener(
+    "input",
+    () => {
+      hue = Number(hueSlider.value);
+
+      updateColor();
+    }
+  );
+
+  hexInput.addEventListener(
+    "change",
+    () => {
+      let hex = hexInput.value.trim();
+
+      if (!/^#?[0-9a-fA-F]{6}$/.test(hex)) {
+        hexInput.value = currentColor;
+
+        return;
+      }
+
+      if (!hex.startsWith("#")) {
+        hex = "#" + hex;
+      }
+
+      const r = parseInt(
+        hex.slice(1, 3),
+        16
+      );
+
+      const g = parseInt(
+        hex.slice(3, 5),
+        16
+      );
+
+      const b = parseInt(
+        hex.slice(5, 7),
+        16
+      );
+
+      const hsv = rgbToHsv(r, g, b);
+
+      hue = hsv.h;
+
+      saturation = hsv.s;
+
+      value = hsv.v;
+
+      hueSlider.value = Math.round(hue);
+
+      updateColor();
+    }
+  );
+
+  applyButton.addEventListener(
+    "click",
+    () => {
+      applyTextColor(currentColor);
+    }
+  );
+
+  hueSlider.value = hue;
+
+  updateColor();
+}
+function initKeyboardShortcuts() {
+  document.addEventListener("keydown", event => {
+    const target = event.target;
+
+    const isInput =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement;
+
+    const isSearch = target?.id === "search";
+
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === "f"
+    ) {
+      event.preventDefault();
+
+      const searchInput = $("search");
+
+      if (searchInput) {
+        searchInput.focus();
+        searchInput.select();
+      }
+
+      return;
+    }
+
+    if (isInput && event.key !== "Escape") {
+      return;
+    }
+
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === "n"
+    ) {
+      event.preventDefault();
+      createNote();
+    }
+
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === "s"
+    ) {
+      event.preventDefault();
+      saveActiveNote();
+      setSaveStatus("Zapisano ręcznie");
+    }
+
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.shiftKey &&
+      event.key.toLowerCase() === "d"
+    ) {
+      event.preventDefault();
+      duplicateNote(activeNoteId);
+    }
+  });
+}
+
+/* ============================================================
+   45. DIAGNOSTYKA APLIKACJI
+   ============================================================ */
+
+function getApplicationStats() {
+  const totalCharacters = notes.reduce(
+    (total, note) => {
+      return total +
+        note.title.length +
+        note.content.length;
+    },
+    0
+  );
+
+  const totalImages = notes.reduce(
+    (total, note) => {
+      const temp = document.createElement("div");
+
+      temp.innerHTML = note.content;
+
+      return total +
+        temp.querySelectorAll(".note-image").length;
+    },
+    0
+  );
+
+  return {
+    notes: notes.length,
+
+    trash: trash.length,
+
+    totalCharacters,
+
+    totalImages,
+
+    activeNoteId,
+
+    currentView,
+
+    theme: settings.theme
+  };
+}
+
+function logApplicationStats() {
+  console.table(
+    getApplicationStats()
+  );
+}
+
+/* ============================================================
+   46. INICJALIZACJA
+   ============================================================ */
 
 function startApp() {
+  if (appInitialized) return;
+
+  appInitialized = true;
+
   loadSettings();
+
   loadStorage();
+
   initSettingsEvents();
+
   initEvents();
+
+  initSearchEvents();
+
   initImageEvents();
+
   initExportEvents();
+
+  initTextColorPicker();
+
+  initKeyboardShortcuts();
+
   renderNotes();
+
   openNote(notes[0].id);
+
+  console.log("Notatnik uruchomiony.");
+
+  logApplicationStats();
 }
 
-startApp();
+/* ============================================================
+   47. START
+   ============================================================ */
+
+if (document.readyState === "loading") {
+  document.addEventListener(
+    "DOMContentLoaded",
+    startApp,
+    { once: true }
+  );
+} else {
+  startApp();
+}
+
+/* ============================================================
+   OBSŁUGA OKNA FOLDERÓW
+   ============================================================ */
+
+let selectedFolderColor = "#668cff";
+
+function openFolderModal() {
+  const modal = $("folderModal");
+  const input = $("folderNameInput");
+
+  if (!modal || !input) return;
+
+  input.value = "";
+  selectedFolderColor = "#668cff";
+
+  modal.classList.remove("hidden");
+
+  document.querySelectorAll("[data-folder-color]").forEach(button => {
+    button.classList.toggle(
+      "selected",
+      button.dataset.folderColor === selectedFolderColor
+    );
+  });
+
+  input.focus();
+}
+
+function closeFolderModal() {
+  $("folderModal")?.classList.add("hidden");
+}
+
+function initFolderEvents() {
+  const addButton = $("addFolder");
+  const saveButton = $("saveFolder");
+  const cancelButton = $("cancelFolder");
+  const nameInput = $("folderNameInput");
+
+  addButton?.addEventListener("click", openFolderModal);
+
+  cancelButton?.addEventListener("click", closeFolderModal);
+
+  document.querySelectorAll("[data-folder-color]").forEach(button => {
+    button.addEventListener("click", () => {
+      selectedFolderColor = button.dataset.folderColor;
+
+      document.querySelectorAll("[data-folder-color]").forEach(item => {
+        item.classList.toggle("selected", item === button);
+      });
+    });
+  });
+
+  saveButton?.addEventListener("click", () => {
+    const name = nameInput?.value.trim();
+
+    if (!name) {
+      nameInput?.focus();
+      return;
+    }
+
+    if (folders.some(folder =>
+      folder.name.toLowerCase() === name.toLowerCase()
+    )) {
+      alert("Folder o takiej nazwie już istnieje!");
+      return;
+    }
+
+    const folder = {
+      id: crypto.randomUUID(),
+      name,
+      color: selectedFolderColor,
+      createdAt: Date.now()
+    };
+
+    folders.push(folder);
+
+    saveFolders();
+    renderFolders();
+    closeFolderModal();
+
+    setSaveStatus("Utworzono folder 📁");
+  });
+
+  nameInput?.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      saveButton?.click();
+    }
+
+    if (event.key === "Escape") {
+      closeFolderModal();
+    }
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  initFolderEvents();
+  renderFolders();
+});

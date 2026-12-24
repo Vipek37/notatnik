@@ -11,9 +11,30 @@
   <div class="app">
     <aside class="sidebar">
       <div class="brand">✎ <span>Notatnik</span></div>
+          
       <button id="newNote" class="new-note">＋ Nowa notatka</button>
 
+      <!-- FOLDERY -->
+      <div class="folders-section">
+
+        <div class="folders-heading">
+          <span class="section-title">FOLDERY</span>
+          <button id="addFolder" class="add-folder-button" title="Utwórz folder">＋</button>
+        </div>
+
+        <div id="foldersList" class="folders-list">
+
+          <button class="folder-item active" data-folder-id="all">
+            <span class="folder-icon">▦</span>
+            <span>Wszystkie notatki</span>
+          </button>
+
+        </div>
+
+      </div>
+
       <div class="section-title">TWOJE NOTATKI</div>
+
       <input id="search" class="search" type="text" placeholder="Szukaj notatek...">
       <div id="notesList" class="notes-list"></div>
 
@@ -32,7 +53,86 @@
         <div id="saveStatus" class="save-status">Gotowy</div>
 
         <div id="editorActions" class="top-actions">
-          <button id="noteColorButton" class="top-button">● Kolor</button>
+          <div class="note-color-wrapper">
+            <button id="noteColorButton" class="top-button">● Kolor</button>
+
+            <div id="noteColorMenu" class="color-menu note-color-menu hidden">
+              <div class="palette-title">Kolory notatki</div>
+
+              <div class="palette-section">
+                <div class="palette-label">Podstawowe</div>
+                <div class="palette-grid">
+                  <button title="Czarny" data-note-color="#171923" style="--swatch:#171923"></button>
+                  <button title="Grafitowy" data-note-color="#30313d" style="--swatch:#30313d"></button>
+                  <button title="Szary" data-note-color="#555663" style="--swatch:#555663"></button>
+                  <button title="Jasnoszary" data-note-color="#858694" style="--swatch:#858694"></button>
+                  <button title="Srebrny" data-note-color="#b9bbc7" style="--swatch:#b9bbc7"></button>
+                  <button title="Biały" data-note-color="#eeeeF4" style="--swatch:#eeeeF4"></button>
+                </div>
+              </div>
+
+              <div class="palette-section">
+                <div class="palette-label">Czerwienie i róże</div>
+                <div class="palette-grid">
+                  <button title="Ciemna czerwień" data-note-color="#4a1720" style="--swatch:#4a1720"></button>
+                  <button title="Bordowy" data-note-color="#762536" style="--swatch:#762536"></button>
+                  <button title="Czerwony" data-note-color="#b83245" style="--swatch:#b83245"></button>
+                  <button title="Koralowy" data-note-color="#e45b68" style="--swatch:#e45b68"></button>
+                  <button title="Różowy" data-note-color="#d94b91" style="--swatch:#d94b91"></button>
+                  <button title="Jasny róż" data-note-color="#ef91bd" style="--swatch:#ef91bd"></button>
+                </div>
+              </div>
+
+              <div class="palette-section">
+                <div class="palette-label">Pomarańcze i żółcie</div>
+                <div class="palette-grid">
+                  <button title="Brązowy" data-note-color="#54301e" style="--swatch:#54301e"></button>
+                  <button title="Ciemny pomarańcz" data-note-color="#93451e" style="--swatch:#93451e"></button>
+                  <button title="Pomarańczowy" data-note-color="#d66b27" style="--swatch:#d66b27"></button>
+                  <button title="Złoty" data-note-color="#c9942e" style="--swatch:#c9942e"></button>
+                  <button title="Żółty" data-note-color="#e5c34b" style="--swatch:#e5c34b"></button>
+                  <button title="Jasny żółty" data-note-color="#f0df91" style="--swatch:#f0df91"></button>
+                </div>
+              </div>
+
+              <div class="palette-section">
+                <div class="palette-label">Zielenie</div>
+                <div class="palette-grid">
+                  <button title="Ciemna zieleń" data-note-color="#173b2c" style="--swatch:#173b2c"></button>
+                  <button title="Leśna zieleń" data-note-color="#216044" style="--swatch:#216044"></button>
+                  <button title="Zielony" data-note-color="#34865a" style="--swatch:#34865a"></button>
+                  <button title="Jasna zieleń" data-note-color="#62aa70" style="--swatch:#62aa70"></button>
+                  <button title="Miętowy" data-note-color="#65b9a2" style="--swatch:#65b9a2"></button>
+                  <button title="Limonkowy" data-note-color="#a6c94b" style="--swatch:#a6c94b"></button>
+                </div>
+              </div>
+
+              <div class="palette-section">
+                <div class="palette-label">Niebieskie i turkusowe</div>
+                <div class="palette-grid">
+                  <button title="Granatowy" data-note-color="#172b4d" style="--swatch:#172b4d"></button>
+                  <button title="Ciemny niebieski" data-note-color="#214b78" style="--swatch:#214b78"></button>
+                  <button title="Niebieski" data-note-color="#2876bd" style="--swatch:#2876bd"></button>
+                  <button title="Jasny niebieski" data-note-color="#55a5e5" style="--swatch:#55a5e5"></button>
+                  <button title="Turkusowy" data-note-color="#258f9b" style="--swatch:#258f9b"></button>
+                  <button title="Cyjan" data-note-color="#63c6d1" style="--swatch:#63c6d1"></button>
+                </div>
+              </div>
+
+              <div class="palette-section">
+                <div class="palette-label">Fiolety</div>
+                <div class="palette-grid">
+                  <button title="Ciemny fiolet" data-note-color="#302044" style="--swatch:#302044"></button>
+                  <button title="Fioletowy" data-note-color="#583b86" style="--swatch:#583b86"></button>
+                  <button title="Purpurowy" data-note-color="#8051b5" style="--swatch:#8051b5"></button>
+                  <button title="Lawendowy" data-note-color="#9b82d4" style="--swatch:#9b82d4"></button>
+                  <button title="Jasny fiolet" data-note-color="#b7a3e8" style="--swatch:#b7a3e8"></button>
+                  <button title="Liliowy" data-note-color="#d0b9e8" style="--swatch:#d0b9e8"></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <button id="deleteNote" class="top-button danger">Do kosza</button>
         </div>
 
@@ -40,7 +140,6 @@
           <span id="selectedTrashCount">0 zaznaczonych</span>
           <button id="deleteSelectedTrash" class="top-button danger">USUŃ</button>
           <button id="emptyTrash" class="top-button">Opróżnij kosz</button>
-          <button id="backToNotes" class="top-button">← Notatki</button>
         </div>
       </header>
 
@@ -73,27 +172,36 @@
             <span class="toolbar-separator"></span>
 
             <button id="addImageButton" title="Dodaj obrazek">🖼️ Obrazek</button>
-            <button id="deleteImageButton" title="Usuń zaznaczony obrazek" disabled>✕ Obrazek</button>
             <input id="imageInput" type="file" accept="image/*" multiple hidden>
           </div>
 
-          <div id="textColorMenu" class="color-menu hidden">
-            <button data-text-color="#ffffff" style="--swatch:#ffffff"></button>
-            <button data-text-color="#b9a0ff" style="--swatch:#b9a0ff"></button>
-            <button data-text-color="#7eb6ff" style="--swatch:#7eb6ff"></button>
-            <button data-text-color="#80d6ad" style="--swatch:#80d6ad"></button>
-            <button data-text-color="#ffd479" style="--swatch:#ffd479"></button>
-            <button data-text-color="#ff8585" style="--swatch:#ff8585"></button>
-            <button data-text-color="#c5c6d1" style="--swatch:#c5c6d1"></button>
-          </div>
+          <div id="textColorMenu" class="color-menu text-color-picker hidden">
+            <div class="picker-heading">
+              <strong>Wybierz kolor tekstu</strong>
+              <span>Precyzyjny próbnik kolorów</span>
+            </div>
 
-          <div id="noteColorMenu" class="color-menu note-color-menu hidden">
-            <button data-note-color="#171923" style="--swatch:#171923"></button>
-            <button data-note-color="#29233d" style="--swatch:#29233d"></button>
-            <button data-note-color="#1d2b40" style="--swatch:#1d2b40"></button>
-            <button data-note-color="#1d352f" style="--swatch:#1d352f"></button>
-            <button data-note-color="#3b3020" style="--swatch:#3b3020"></button>
-            <button data-note-color="#3b242b" style="--swatch:#3b242b"></button>
+            <div class="picker-spectrum" id="colorSpectrum">
+              <div class="picker-cursor" id="colorCursor"></div>
+            </div>
+
+            <div class="picker-hue-row">
+              <span>Odcień</span>
+              <input id="colorHue" type="range" min="0" max="359" value="220">
+            </div>
+
+            <div class="picker-preview-row">
+              <div id="colorPreview" class="picker-preview"></div>
+              <div class="picker-values">
+                <label for="colorHex">HEX</label>
+                <input id="colorHex" type="text" value="#7EB6FF" maxlength="7">
+                <span id="colorRgb">RGB: 126, 182, 255</span>
+              </div>
+            </div>
+
+            <div class="picker-footer">
+              <button id="applyTextColor" type="button">✓</button>
+            </div>
           </div>
 
           <div id="noteContent" class="note-content" contenteditable="true"
@@ -141,7 +249,6 @@
         <div class="range-labels"><span>Wąski</span><span>Szeroki</span></div>
       </div>
 
-      <!-- KOPIE ZAPASOWE -->
       <div class="backup-panel">
         <div class="backup-panel-header">
           <div class="backup-icon">💾</div>
@@ -209,5 +316,54 @@
   </div>
 
   <script src="script.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="auth.js"></script>
+  <script src="cloud-sync.js"></script>
 </body>
+
+<!-- OKNO TWORZENIA FOLDERU -->
+<div id="folderModal" class="modal hidden">
+  <div class="modal-box folder-modal-box">
+
+    <h2 id="folderModalTitle">📁 Nowy folder</h2>
+
+    <input
+      id="folderNameInput"
+      class="search folder-name-input"
+      type="text"
+      placeholder="Nazwa folderu..."
+      maxlength="40"
+    >
+
+    <div class="folder-color-heading">Kolor folderu</div>
+
+    <div class="folder-color-picker">
+      <button type="button" data-folder-color="#668cff" style="--folder-color:#668cff" title="Niebieski"></button>
+      <button type="button" data-folder-color="#3478f6" style="--folder-color:#3478f6" title="Granatowy"></button>
+      <button type="button" data-folder-color="#42b9c9" style="--folder-color:#42b9c9" title="Turkusowy"></button>
+      <button type="button" data-folder-color="#54b98b" style="--folder-color:#54b98b" title="Zielony"></button>
+      <button type="button" data-folder-color="#a6c94b" style="--folder-color:#a6c94b" title="Limonkowy"></button>
+      <button type="button" data-folder-color="#e9a34b" style="--folder-color:#e9a34b" title="Pomarańczowy"></button>
+      <button type="button" data-folder-color="#e5c34b" style="--folder-color:#e5c34b" title="Żółty"></button>
+      <button type="button" data-folder-color="#e66b91" style="--folder-color:#e66b91" title="Różowy"></button>
+      <button type="button" data-folder-color="#d94b91" style="--folder-color:#d94b91" title="Malinowy"></button>
+      <button type="button" data-folder-color="#b83245" style="--folder-color:#b83245" title="Czerwony"></button>
+      <button type="button" data-folder-color="#a477ed" style="--folder-color:#a477ed" title="Lawendowy"></button>
+      <button type="button" data-folder-color="#8051b5" style="--folder-color:#8051b5" title="Fioletowy"></button>
+      <button type="button" data-folder-color="#583b86" style="--folder-color:#583b86" title="Ciemny fiolet"></button>
+      <button type="button" data-folder-color="#ef91bd" style="--folder-color:#ef91bd" title="Jasny róż"></button>
+      <button type="button" data-folder-color="#65b9a2" style="--folder-color:#65b9a2" title="Miętowy"></button>
+      <button type="button" data-folder-color="#2876bd" style="--folder-color:#2876bd" title="Błękitny"></button>
+      <button type="button" data-folder-color="#858694" style="--folder-color:#858694" title="Szary"></button>
+      <button type="button" data-folder-color="#30313d" style="--folder-color:#30313d" title="Grafitowy"></button>
+    </div>
+
+    <div class="modal-buttons">
+      <button id="cancelFolder" class="top-button">Anuluj</button>
+      <button id="saveFolder" class="top-button">Utwórz folder</button>
+    </div>
+
+  </div>
+</div>
+
 </html>

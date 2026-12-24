@@ -1720,3 +1720,1562 @@ button:disabled {
   transform: none;
   box-shadow: none;
 }
+
+
+/* ==========================================
+   NOTATNIK — MEGA ANIMATION PACK
+   GOTO 10.1.2
+========================================== */
+
+/* GŁÓWNE PRZEJŚCIA */
+
+body,
+.sidebar,
+.topbar,
+.note-content,
+.note-item,
+.top-button,
+.toolbar button,
+.modal-box,
+.settings-box,
+.trash-item,
+.context-menu,
+.color-menu,
+.search {
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease,
+    border-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+/* POJAWIANIE SIĘ APLIKACJI */
+
+@keyframes appAppear {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.sidebar {
+  animation: appAppear 0.55s ease both;
+}
+
+.main {
+  animation: appAppear 0.65s ease both;
+}
+
+/* NOTATKI — BEZ ANIMACJI */
+.note-item {
+  animation: none !important;
+  transition: none !important;
+}
+
+.note-item:hover {
+  transform: none !important;
+  box-shadow: none;
+}
+
+/* NOWA NOTATKA */
+
+@keyframes editorEnter {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.editor {
+  animation: editorEnter 0.4s ease both;
+}
+
+/* PRZYCISKI */
+
+button {
+  transition:
+    transform 0.2s cubic-bezier(.2,.8,.2,1),
+    background 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    filter 0.2s ease;
+}
+
+button:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+
+button:not(:disabled):active {
+  transform: scale(0.94);
+  filter: brightness(0.95);
+}
+
+.new-note,
+#addImageButton,
+button.primary {
+  box-shadow: 0 4px 14px #5965e933;
+}
+
+.new-note:hover,
+#addImageButton:hover,
+button.primary:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 23px #5965e955;
+}
+
+/* PASEK NARZĘDZI */
+
+.toolbar button {
+  transition:
+    transform 0.2s cubic-bezier(.2,.8,.2,1),
+    background 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.toolbar button:not(:disabled):hover {
+  transform: translateY(-3px) scale(1.06);
+}
+
+.toolbar button.active {
+  animation: toolbarPulse 0.35s ease;
+}
+
+@keyframes toolbarPulse {
+  0% { transform: scale(.85); }
+  65% { transform: scale(1.09); }
+  100% { transform: scale(1); }
+}
+
+/* EDYTOR — EFEKT FOCUS */
+
+.note-content {
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    background 0.3s ease;
+}
+
+.note-content:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #5965e922;
+}
+
+/* TYTUŁ NOTATKI */
+
+.note-title {
+  transition:
+    color 0.25s ease,
+    letter-spacing 0.25s ease;
+}
+
+.note-title:focus {
+  letter-spacing: -0.6px;
+}
+
+/* OBRAZKI */
+
+.note-image {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.25s ease,
+    transform 0.2s ease;
+}
+
+.note-image.selected-image {
+  animation: imageSelect 0.25s ease;
+}
+
+@keyframes imageSelect {
+  0% { transform: scale(.97); }
+  70% { transform: scale(1.015); }
+  100% { transform: scale(1); }
+}
+
+.image-remove {
+  transition:
+    transform 0.2s ease,
+    background 0.2s ease;
+}
+
+.image-remove:hover {
+  transform: scale(1.16) rotate(8deg);
+  background: #ff334e;
+}
+
+.image-resize-handle {
+  transition: transform 0.2s ease;
+}
+
+.image-resize-handle:hover {
+  transform: scale(1.25);
+}
+
+/* MENU */
+
+@keyframes menuEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-9px) scale(.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.context-menu,
+.color-menu,
+.note-more-menu {
+  animation: menuEnter 0.2s cubic-bezier(.2,.8,.2,1) both;
+  transform-origin: top right;
+}
+
+.context-menu button,
+.note-more-menu button {
+  transition:
+    padding-left 0.2s ease,
+    background 0.2s ease,
+    color 0.2s ease;
+}
+
+.context-menu button:hover,
+.note-more-menu button:hover {
+  padding-left: 17px;
+}
+
+/* OKNA I MODALE */
+
+.modal {
+  animation: overlayEnter 0.25s ease both;
+}
+
+@keyframes overlayEnter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.modal-box,
+.settings-box {
+  animation: modalEnter 0.35s cubic-bezier(.16,1,.3,1) both;
+}
+
+@keyframes modalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(25px) scale(.94);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.settings-close:hover {
+  transform: rotate(90deg);
+}
+
+/* KOSZ */
+
+.trash-item {
+  animation: noteAppear 0.3s ease both;
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.trash-item:hover {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px #0002;
+}
+
+.restore-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px #5965e933;
+}
+
+/* WYSZUKIWARKA */
+
+.search {
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    background 0.25s ease;
+}
+
+.search:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #5965e922;
+}
+
+/* LICZNIK I ELEMENTY PANELU */
+
+.trash-button,
+.settings-sidebar-button {
+  transition:
+    transform 0.2s ease,
+    background 0.2s ease,
+    color 0.2s ease;
+}
+
+.trash-button:hover,
+.settings-sidebar-button:hover {
+  transform: translateX(4px);
+}
+
+/* MENU EKSPORTU */
+
+.export-menu {
+  animation: menuEnter 0.2s ease both;
+}
+
+.export-menu button:hover {
+  transform: translateX(3px);
+}
+
+/* PRZYCISK TRZECH KROPEK */
+
+.note-more-button {
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s cubic-bezier(.2,.8,.2,1),
+    background 0.2s ease;
+}
+
+.note-more-button:hover {
+  transform: rotate(90deg) scale(1.12);
+}
+
+/* PANEL KOPII ZAPASOWYCH */
+
+.backup-panel {
+  transition:
+    transform 0.3s ease,
+    box-shadow 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.backup-panel:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px #0002;
+}
+
+.backup-icon {
+  transition: transform 0.3s ease;
+}
+
+.backup-panel:hover .backup-icon {
+  transform: rotate(-8deg) scale(1.08);
+}
+
+/* PŁYNNE PRZEWIJANIE */
+
+.notes-list,
+.editor-view,
+.trash-view,
+.settings-box {
+  scroll-behavior: smooth;
+}
+
+/* POŚWIATA AKTYWNEGO ELEMENTU */
+
+.new-note:focus-visible,
+.top-button:focus-visible,
+.toolbar button:focus-visible,
+.search:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* ANIMOWANE POJAWIANIE SIĘ ELEMENTÓW */
+
+.empty-list,
+.empty-message {
+  animation: emptyEnter 0.4s ease both;
+}
+
+@keyframes emptyEnter {
+  from {
+    opacity: 0;
+    transform: scale(.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* DOSTĘPNOŚĆ — MNIEJ ANIMACJI */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* Zablokowana notatka — przycisk usuwania */
+#deleteNote.locked-delete {
+  background: #101116 !important;
+  color: #777987 !important;
+  border: 1px solid #292b35 !important;
+  opacity: 1 !important;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+/* Trzęsienie przy próbie usunięcia */
+#deleteNote.locked-shake {
+  animation: lockedDeleteShake 0.4s ease;
+}
+
+@keyframes lockedDeleteShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+
+/* ===== PALETA KOLORÓW NOTATKI ===== */
+
+.note-color-wrapper {
+  position: relative;
+}
+
+.note-color-menu {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  width: 270px;
+  max-height: 430px;
+  overflow-y: auto;
+  display: block;
+  padding: 14px;
+  border: 1px solid #393a49;
+  border-radius: 12px;
+  background: #20212c;
+  box-shadow: 0 12px 35px #0009;
+  z-index: 100;
+}
+
+.note-color-menu.hidden {
+  display: none !important;
+}
+
+.palette-title {
+  color: #f0f0f5;
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 13px;
+}
+
+.palette-section {
+  margin-bottom: 12px;
+}
+
+.palette-section:last-child {
+  margin-bottom: 0;
+}
+
+.palette-label {
+  color: #a7a9ba;
+  font-size: 11px;
+  margin-bottom: 7px;
+}
+
+.palette-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.palette-grid button {
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border-radius: 7px;
+  border: 2px solid #ffffff25;
+  background: var(--swatch);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.palette-grid button:hover {
+  transform: scale(1.16);
+  border-color: white;
+}
+
+.palette-grid button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+
+.note-color-menu::-webkit-scrollbar {
+  width: 6px;
+}
+
+.note-color-menu::-webkit-scrollbar-thumb {
+  background: #55576b;
+  border-radius: 10px;
+}
+
+
+/* ===== PROFESJONALNY PRÓBNIK KOLORÓW TEKSTU ===== */
+
+.text-color-picker {
+  position: absolute;
+  z-index: 200;
+  width: 290px;
+  padding: 15px;
+  display: block;
+  flex-direction: column;
+  gap: 12px;
+  background: #20212c;
+  border: 1px solid #393a49;
+  border-radius: 12px;
+  box-shadow: 0 12px 35px #0009;
+}
+
+.text-color-picker.hidden {
+  display: none !important;
+}
+
+.picker-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.picker-heading strong {
+  color: #f0f0f5;
+  font-size: 14px;
+}
+
+.picker-heading span {
+  color: #9295a8;
+  font-size: 11px;
+}
+
+.picker-spectrum {
+  position: relative;
+  width: 100%;
+  height: 175px;
+  border-radius: 7px;
+  background:
+    linear-gradient(to top, #000, transparent),
+    linear-gradient(to right, #fff, transparent),
+    hsl(220, 100%, 50%);
+  cursor: crosshair;
+  touch-action: none;
+  overflow: hidden;
+}
+
+.picker-cursor {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 3px #000;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  left: 100%;
+  top: 0%;
+}
+
+.picker-hue-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #bfc1d0;
+  font-size: 12px;
+}
+
+.picker-hue-row input {
+  flex: 1;
+  width: 100%;
+  accent-color: #9c8cff;
+  cursor: pointer;
+}
+
+.picker-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.picker-preview {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: #7eb6ff;
+  border: 1px solid #ffffff35;
+}
+
+.picker-values {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.picker-values label {
+  color: #9295a8;
+  font-size: 10px;
+}
+
+.picker-values input {
+  width: 100%;
+  box-sizing: border-box;
+  background: #151620;
+  color: white;
+  border: 1px solid #414354;
+  border-radius: 5px;
+  padding: 6px;
+  outline: none;
+}
+
+.picker-values input:focus {
+  border-color: #8d7cff;
+}
+
+.picker-values span {
+  color: #9295a8;
+  font-size: 10px;
+}
+
+.picker-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+#applyTextColor {
+  background: #7664e8;
+  color: white;
+  border: none;
+  border-radius: 7px;
+  padding: 9px 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.2s;
+}
+
+#applyTextColor:hover {
+  background: #8b7bff;
+  transform: translateY(-1px);
+}
+
+/* ==========================================
+   PALETA KOLORÓW — PREMIUM UPDATE
+   GOTO: 10.2.0
+========================================== */
+
+/* ANIMACJA OTWIERANIA PALETY */
+
+@keyframes paletteEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.94);
+    filter: blur(3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.note-color-menu:not(.hidden) {
+  animation: paletteEnter 0.24s cubic-bezier(.16, 1, .3, 1) both;
+  transform-origin: top right;
+}
+
+/* GŁÓWNE MENU */
+
+.note-color-menu {
+  width: 310px;
+  max-height: 470px;
+  padding: 17px;
+
+  border: 1px solid #44465d;
+  border-radius: 16px;
+
+  background:
+    radial-gradient(
+      circle at 100% 0%,
+      #5965e925,
+      transparent 42%
+    ),
+    linear-gradient(145deg, #242635, #191a25);
+
+  box-shadow:
+    0 18px 50px #0009,
+    0 0 0 1px #ffffff08,
+    inset 0 1px 0 #ffffff0b;
+
+  backdrop-filter: blur(18px);
+}
+
+/* NAGŁÓWEK */
+
+.palette-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  margin-bottom: 17px;
+
+  color: #f5f5ff;
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.3px;
+}
+
+.palette-title::after {
+  content: "COLOR";
+
+  padding: 4px 7px;
+
+  border: 1px solid #777eff35;
+  border-radius: 6px;
+
+  background: #5965e91c;
+  color: #aab0ff;
+
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+}
+
+/* SEKCJE KOLORÓW */
+
+.palette-section {
+  margin-bottom: 16px;
+  padding-bottom: 13px;
+
+  border-bottom: 1px solid #ffffff0c;
+}
+
+.palette-section:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.palette-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+
+  margin-bottom: 10px;
+
+  color: #b6b8ca;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+/* SIATKA KOLORÓW */
+
+.palette-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* POJEDYNCZY KOLOR */
+
+.palette-grid button {
+  position: relative;
+
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  height: auto;
+
+  padding: 0;
+
+  border: 2px solid #ffffff25;
+  border-radius: 9px;
+
+  background: var(--swatch);
+
+  box-shadow:
+    inset 0 1px 2px #ffffff25,
+    0 2px 5px #0003;
+
+  cursor: pointer;
+
+  transition:
+    transform 0.2s cubic-bezier(.2,.8,.2,1),
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    filter 0.2s ease;
+}
+
+/* HOVER */
+
+.palette-grid button:hover {
+  z-index: 2;
+
+  transform: translateY(-3px) scale(1.09);
+
+  border-color: #ffffff;
+
+  box-shadow:
+    0 5px 13px #0005,
+    0 0 0 3px #ffffff12;
+
+  filter: brightness(1.12);
+}
+
+/* KLIKNIĘCIE */
+
+.palette-grid button:active {
+  transform: scale(0.92);
+}
+
+/* WYBRANY KOLOR */
+
+.palette-grid button.selected-color {
+  z-index: 3;
+
+  border-color: #ffffff;
+
+  box-shadow:
+    0 0 0 2px #777fff,
+    0 0 0 5px #777fff35,
+    0 5px 15px #0005;
+
+  transform: scale(1.07);
+}
+
+/* ZNACZNIK WYBRANEGO KOLORU */
+
+.palette-grid button.selected-color::after {
+  content: "✓";
+
+  position: absolute;
+  inset: 0;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  color: white;
+  font-size: 16px;
+  font-weight: 900;
+
+  text-shadow:
+    0 1px 4px #000,
+    0 0 5px #000;
+}
+
+/* DOSTĘPNOŚĆ */
+
+.palette-grid button:focus-visible {
+  outline: 2px solid #aeb4ff;
+  outline-offset: 4px;
+}
+
+/* SCROLLBAR PALETY */
+
+.note-color-menu::-webkit-scrollbar {
+  width: 5px;
+}
+
+.note-color-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.note-color-menu::-webkit-scrollbar-thumb {
+  border-radius: 10px;
+  background: #656982;
+}
+
+.note-color-menu::-webkit-scrollbar-thumb:hover {
+  background: #858bb0;
+}
+
+/* JASNY MOTYW */
+
+body[data-theme="light"] .note-color-menu {
+  border-color: #d7d9ee;
+
+  background:
+    radial-gradient(
+      circle at 100% 0%,
+      #5965e91b,
+      transparent 42%
+    ),
+    linear-gradient(145deg, #ffffff, #f1f2fa);
+
+  box-shadow:
+    0 18px 45px #25264a20,
+    inset 0 1px 0 #ffffff;
+}
+
+body[data-theme="light"] .palette-title {
+  color: #292a3b;
+}
+
+body[data-theme="light"] .palette-title::after {
+  border-color: #5965e933;
+  background: #5965e914;
+  color: #5965c9;
+}
+
+body[data-theme="light"] .palette-label {
+  color: #65677c;
+}
+
+body[data-theme="light"] .palette-section {
+  border-color: #0000000c;
+}
+
+body[data-theme="light"] .palette-grid button {
+  border-color: #00000020;
+  box-shadow:
+    inset 0 1px 2px #ffffff55,
+    0 2px 5px #00000015;
+}
+
+body[data-theme="light"] .palette-grid button:hover {
+  border-color: #555b9a;
+  box-shadow: 0 5px 13px #0002;
+}
+
+body[data-theme="light"] .palette-grid button.selected-color {
+  border-color: #ffffff;
+  box-shadow:
+    0 0 0 2px #5965d9,
+    0 0 0 5px #5965d933;
+}
+
+body[data-theme="light"] .note-color-menu::-webkit-scrollbar-thumb {
+  background: #c1c3d8;
+}
+
+/* FIOLETOWY MOTYW */
+
+body[data-theme="purple"] .note-color-menu {
+  border-color: #63477e;
+
+  background:
+    radial-gradient(
+      circle at 100% 0%,
+      #a875f52b,
+      transparent 42%
+    ),
+    linear-gradient(145deg, #30223f, #1d172b);
+
+  box-shadow:
+    0 18px 50px #0009,
+    0 0 25px #925de815,
+    inset 0 1px 0 #ffffff0b;
+}
+
+body[data-theme="purple"] .palette-title {
+  color: #f5eaff;
+}
+
+body[data-theme="purple"] .palette-title::after {
+  border-color: #a875f555;
+  background: #925de82b;
+  color: #d2b4ff;
+}
+
+body[data-theme="purple"] .palette-label {
+  color: #c2addb;
+}
+
+body[data-theme="purple"] .palette-section {
+  border-color: #ffffff10;
+}
+
+body[data-theme="purple"] .palette-grid button.selected-color {
+  box-shadow:
+    0 0 0 2px #bd91ff,
+    0 0 0 5px #925de855,
+    0 5px 15px #0005;
+}
+
+/* LEPSZE WYŚWIETLANIE NA TELEFONACH */
+
+@media (max-width: 520px) {
+  .note-color-menu {
+    width: min(310px, calc(100vw - 35px));
+    max-height: 65vh;
+    padding: 13px;
+  }
+
+  .palette-grid {
+    gap: 8px;
+  }
+
+  .palette-grid button {
+    border-radius: 7px;
+  }
+}
+
+/* MNIEJ ANIMACJI */
+
+@media (prefers-reduced-motion: reduce) {
+  .note-color-menu,
+  .palette-grid button {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+#applyTextColor {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  font-size: 22px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* ===== PODŚWIETLANIE WYNIKÓW CTRL + F ===== */
+
+::highlight(notatnik-search) {
+  background-color: #ffe66d;
+  color: #171923;
+}
+
+::highlight(notatnik-search-active) {
+  background-color: #ff9f43;
+  color: #171923;
+}
+
+.note-delete-option {
+  color: #ff6b6b !important;
+}
+
+.note-delete-option:hover {
+  background: rgba(255, 75, 75, 0.14) !important;
+  color: #ff4545 !important;
+}
+
+
+/* ============================================================
+   FOLDERY — KOMPLETNY WYGLĄD
+   ============================================================ */
+
+.folders-section {
+  margin: 22px 0 18px;
+}
+
+.folders-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 5px;
+  margin-bottom: 11px;
+}
+
+.folders-heading .section-title {
+  margin: 0;
+}
+
+.add-folder-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--accent-hover);
+  font-size: 21px;
+  cursor: pointer;
+  transition: .2s ease;
+}
+
+.add-folder-button:hover {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+  transform: scale(1.07);
+}
+
+.folders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* WIERSZ FOLDERU */
+
+.folder-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 41px;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  transition: background .2s, border-color .2s;
+}
+
+.folder-row:hover {
+  background: rgba(130, 130, 160, .08);
+}
+
+.folder-row.active {
+  background: var(--active);
+  border-color: var(--border);
+}
+
+.folder-row > .folder-item {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 11px;
+  width: auto;
+  min-width: 0;
+  min-height: 33px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.folder-row > .folder-item:hover {
+  background: transparent;
+}
+
+.folder-row > .folder-item.active {
+  color: var(--text);
+  background: transparent;
+  border: 0;
+}
+
+/* IKONA SVG */
+
+.folder-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  height: 23px;
+  flex: 0 0 23px;
+  color: var(--folder-color, var(--accent));
+}
+
+.folder-icon svg {
+  display: block;
+  width: 21px;
+  height: 21px;
+  overflow: visible;
+}
+
+.folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* PRZYCISK TRZECH KROPEK */
+
+.folder-row > .folder-menu {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 31px;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 21px;
+  line-height: 1;
+  opacity: .55;
+  cursor: pointer;
+  transition: .18s ease;
+}
+
+.folder-row:hover > .folder-menu,
+.folder-row > .folder-menu:focus-visible {
+  opacity: 1;
+}
+
+.folder-row > .folder-menu:hover {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+  transform: none;
+}
+
+/* MENU OPCJI */
+
+.folder-context-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 3px;
+  z-index: 9999;
+  width: 205px;
+  box-sizing: border-box;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--sidebar);
+  box-shadow: 0 13px 35px rgba(0, 0, 0, .38);
+  transform-origin: top right;
+  animation: folderMenuAppear .17s ease both;
+}
+
+.folder-action {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 39px;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background .16s, color .16s;
+}
+
+.folder-action:hover {
+  background: var(--active);
+  color: var(--accent-hover);
+  transform: none;
+}
+
+.folder-action.delete {
+  color: var(--danger);
+}
+
+.folder-action.delete:hover {
+  background: rgba(228, 107, 117, .12);
+  color: #ff7d88;
+}
+
+.folder-menu-divider {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--border);
+}
+
+@keyframes folderMenuAppear {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* PALETA KOLORÓW W MENU */
+
+.folder-palette-title {
+  padding: 9px 4px 13px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.1px;
+  text-align: center;
+}
+
+.folder-mini-palette {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  justify-items: center;
+  align-items: center;
+  gap: 13px 5px;
+  width: 100%;
+  padding: 7px 5px 10px;
+  box-sizing: border-box;
+}
+
+.folder-mini-color {
+  display: block;
+  position: relative;
+  width: 25px;
+  height: 25px;
+  min-width: 25px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, .16);
+  border-radius: 50%;
+  background: var(--folder-color) !important;
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+
+.folder-mini-color:hover {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, .13);
+}
+
+.folder-mini-color.selected {
+  border: 3px solid white;
+  box-shadow: 0 0 0 2px var(--folder-color);
+}
+
+.folder-mini-color:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 4px;
+}
+
+/* OKNO TWORZENIA FOLDERU */
+
+.folder-modal-box {
+  max-width: 430px;
+}
+
+.folder-name-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 15px 0;
+}
+
+.folder-color-heading {
+  margin: 15px 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.folder-color-picker {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  justify-items: center;
+  align-items: center;
+  gap: 13px;
+  padding: 15px;
+  margin-bottom: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.folder-color-picker button {
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, .18);
+  border-radius: 50%;
+  background: var(--folder-color);
+  cursor: pointer;
+  transition: transform .16s, box-shadow .16s;
+}
+
+.folder-color-picker button:hover {
+  transform: scale(1.14);
+}
+
+.folder-color-picker button.selected {
+  border: 3px solid white;
+  box-shadow: 0 0 0 2px var(--folder-color);
+}
+
+/* WYBÓR FOLDERU W MENU NOTATKI */
+
+.note-folder-select {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  margin: 5px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.note-folder-select:focus {
+  border-color: var(--accent);
+}
+
+/* JASNY MOTYW */
+
+body[data-theme="light"] .folder-context-menu {
+  background: #fff;
+  border-color: #d8d9e3;
+  box-shadow: 0 13px 35px rgba(30, 30, 60, .15);
+}
+
+body[data-theme="light"] .folder-action {
+  color: #333441;
+}
+
+body[data-theme="light"] .folder-action:hover {
+  background: #ededf5;
+  color: #5965d9;
+}
+
+body[data-theme="light"] .folder-action.delete {
+  color: #d94f61;
+}
+
+body[data-theme="light"] .folder-mini-color {
+  border-color: rgba(0, 0, 0, .13);
+}
+
+body[data-theme="light"] .folder-color-picker {
+  background: #f5f5fa;
+}
+
+/* FIOLETOWY MOTYW */
+
+body[data-theme="purple"] .folder-context-menu {
+  background: #1d172b;
+  border-color: #49365f;
+  box-shadow: 0 13px 35px rgba(0, 0, 0, .45);
+}
+
+body[data-theme="purple"] .folder-action:hover {
+  background: #302342;
+  color: #c5a5ff;
+}
+
+body[data-theme="purple"] .folder-color-picker {
+  background: #251b35;
+  border-color: #49365f;
+}
+
+/* RESPONSYWNOŚĆ */
+
+@media (max-width: 520px) {
+  .folder-context-menu {
+    width: 195px;
+  }
+
+  .folder-mini-palette {
+    gap: 12px 4px;
+  }
+
+  .folder-mini-color {
+    width: 24px;
+    height: 24px;
+  }
+
+  .folder-color-picker {
+    gap: 11px;
+    padding: 12px;
+  }
+}
+
+/* ==========================================
+   WSZYSTKIE NOTATKI — PRZYWRÓCENIE WYGLĄDU
+========================================== */
+
+.folder-row[data-folder-id="all"] {
+  min-height: 41px;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+}
+
+.folder-row[data-folder-id="all"]:hover {
+  background: #22232e;
+}
+
+.folder-row[data-folder-id="all"].active {
+  background: var(--active);
+  border-color: #37394c;
+}
+
+.folder-row[data-folder-id="all"] > .folder-item {
+  min-height: 33px;
+  padding: 5px 8px;
+  gap: 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.folder-row[data-folder-id="all"] > .folder-item:hover,
+.folder-row[data-folder-id="all"] > .folder-item.active {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+}
+
+.folder-row[data-folder-id="all"] .folder-icon {
+  color: var(--muted);
+}
+
+body[data-theme="light"] .folder-row[data-folder-id="all"]:hover {
+  background: #e9eaf3;
+}
+
+body[data-theme="purple"] .folder-row[data-folder-id="all"]:hover {
+  background: #281e38;
+}
+
+/* WSZYSTKIE NOTATKI — POPRAWIONY WYGLĄD */
+
+.folder-row > .folder-item[data-folder-id="all"],
+.folder-row > .folder-item:not([data-folder-id]) {
+  color: var(--text);
+}
+
+.folder-row > .folder-item .folder-icon {
+  color: var(--muted);
+}
+
+.folder-row.active > .folder-item {
+  color: var(--text);
+}
+
+.folder-row > .folder-item:hover {
+  background: transparent;
+}
