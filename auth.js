@@ -250,6 +250,10 @@ accountModal.innerHTML = `
         ZALOGUJ SIĘ
       </button>
 
+      <button class="account-secondary" id="accountResend">
+        WYŚLIJ PONOWNIE LINK
+      </button>
+
       <div class="account-message" id="accountMessage"></div>
     </div>
 
@@ -345,6 +349,7 @@ async function ensureAccountProfile(user) {
 }
 
 // 7. REJESTRACJA
+
 async function registerAccount() {
   const username = accountEl("accountUsername").value.trim();
   const email = accountEl("accountEmail").value.trim();
@@ -376,6 +381,7 @@ async function registerAccount() {
       email,
       password,
       options: {
+        emailRedirectTo: "https://vipek37.github.io/notatnik/",
         data: {
           username
         }
@@ -390,15 +396,50 @@ async function registerAccount() {
       accountMessage("Konto utworzone!", "success");
     } else {
       accountMessage(
-        "Konto utworzone! Sprawdź pocztę i potwierdź adres e-mail, a następnie się zaloguj.",
+        "Konto utworzone! Sprawdź Gmail i potwierdź adres e-mail. Następnie zaloguj się.",
         "success"
       );
     }
   } catch (error) {
     console.error("Rejestracja:", error);
-    accountMessage(error.message || "Nie udało się utworzyć konta.", "error");
+    accountMessage(
+      error.message || "Nie udało się utworzyć konta.",
+      "error"
+    );
   } finally {
     accountBusy(false);
+  }
+}
+
+// PONOWNE WYSŁANIE LINKU POTWIERDZAJĄCEGO
+async function resendConfirmation() {
+  const email = accountEl("accountEmail").value.trim();
+
+  if (!email || !email.includes("@")) {
+    accountMessage("Wpisz poprawny adres e-mail.", "error");
+    return;
+  }
+
+  accountMessage("Wysyłanie nowego linku...");
+
+  try {
+    const { error } = await accountClient.auth.resend({
+      type: "signup",
+      email,
+      options: {
+        emailRedirectTo: "https://vipek37.github.io/notatnik/"
+      }
+    });
+
+    if (error) throw error;
+
+    accountMessage(
+      "Wysłaliśmy nowy link. Sprawdź Gmail.",
+      "success"
+    );
+  } catch (error) {
+    console.error("Ponowne wysyłanie:", error);
+    accountMessage(error.message, "error");
   }
 }
 
@@ -476,6 +517,12 @@ function updateAccountInterface() {
 }
 
 // 11. OBSŁUGA PRZYCISKÓW
+
+accountEl("accountResend").addEventListener(
+  "click",
+  resendConfirmation
+);
+
 accountEl("accountRegister").addEventListener(
   "click",
   registerAccount
