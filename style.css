@@ -3341,3 +3341,45 @@ body[data-theme="purple"] .folder-row[data-folder-id="all"]:hover {
   outline: 2px solid #a9afff;
   outline-offset: 3px;
 }
+
+/* ===== NOTATNIK — NOWY PRZYCISK KONTA ===== */
+
+#notatnikAccountButton {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 9px !important;
+
+  padding: 11px 18px !important;
+  min-height: 42px !important;
+
+  border: 1px solid #817cff !important;
+  border-radius: 13px !important;
+
+  background: linear-gradient(135deg, #5965e9, #925de8) !important;
+  color: #fff !important;
+
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  letter-spacing: .3px !important;
+
+  box-shadow: 0 4px 18px rgba(110, 91, 235, .3) !important;
+
+  cursor: pointer !important;
+  transition: all .22s ease !important;
+}
+
+#notatnikAccountButton::before {
+  content: "♙" !important;
+  font-size: 18px !important;
+}
+
+#notatnikAccountButton:hover {
+  transform: translateY(-2px) !important;
+  background: linear-gradient(135deg, #7180ff, #aa70ff) !important;
+  box-shadow: 0 7px 25px rgba(110, 91, 235, .5) !important;
+}
+
+#notatnikAccountButton:active {
+  transform: scale(.95) !important;
+}
