@@ -1,12 +1,9 @@
-
+```javascript
 (() => {
   "use strict";
 
-  const SUPABASE_URL =
-    "https://aeequxecqwchrsuazolu.supabase.co";
-
-  const SUPABASE_PUBLISHABLE_KEY =
-    "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_aD4Cd6G_";
+  const SUPABASE_URL = "https://aeequxecqwchrsuazolu.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_a4Cd6G_";
 
   if (!window.supabase?.createClient) {
     console.error("Brak biblioteki Supabase. Sprawdź index.html.");
@@ -37,19 +34,50 @@
 
   style.textContent = `
     #notatnikAccountButton {
-      border: 1px solid #343747;
-      background: #202331;
-      color: #f1f2f8;
-      border-radius: 10px;
-      padding: 9px 13px;
-      font: inherit;
-      cursor: pointer;
-      transition: .2s ease;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 10px !important;
+      min-height: 43px !important;
+      padding: 0 17px !important;
+      border: 1px solid rgba(164,155,255,.55) !important;
+      border-radius: 13px !important;
+      background: linear-gradient(135deg,#5965e9 0%,#7957e8 55%,#985fe9 100%) !important;
+      color: #fff !important;
+      font: inherit !important;
+      font-size: 13px !important;
+      font-weight: 750 !important;
+      letter-spacing: .2px !important;
+      cursor: pointer !important;
+      box-shadow: 0 5px 18px rgba(100,83,225,.28), inset 0 1px 0 rgba(255,255,255,.2) !important;
+      transition: transform .22s ease, box-shadow .22s ease, filter .22s ease !important;
+    }
+
+    #notatnikAccountButton::before {
+      content: "♙";
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 23px;
+      height: 23px;
+      border-radius: 8px;
+      background: rgba(255,255,255,.17);
+      font-size: 17px;
     }
 
     #notatnikAccountButton:hover {
-      background: #30364d;
-      border-color: #5965e9;
+      transform: translateY(-2px) !important;
+      filter: brightness(1.12) !important;
+      box-shadow: 0 9px 26px rgba(100,83,225,.43), inset 0 1px 0 rgba(255,255,255,.25) !important;
+    }
+
+    #notatnikAccountButton:active {
+      transform: scale(.96) !important;
+    }
+
+    #notatnikAccountButton:focus-visible {
+      outline: 2px solid #a9afff !important;
+      outline-offset: 3px !important;
     }
 
     #notatnikAccountOverlay {
@@ -180,47 +208,22 @@
   overlay.innerHTML = `
     <section id="notatnikAccountModal">
       <button id="notatnikAccountClose" type="button" aria-label="Zamknij">×</button>
-
       <h2 id="notatnikAccountTitle">Logowanie</h2>
-      <p id="notatnikAccountDescription">
-        Zaloguj się do swojego Notatnika.
-      </p>
+      <p id="notatnikAccountDescription">Zaloguj się do swojego Notatnika.</p>
 
       <form id="notatnikAccountForm">
         <label for="notatnikAccountUsername">Nazwa użytkownika</label>
-        <input
-          id="notatnikAccountUsername"
-          type="text"
-          minlength="3"
-          maxlength="20"
-          autocomplete="username"
-          required
-        >
+        <input id="notatnikAccountUsername" type="text" minlength="3" maxlength="20" autocomplete="username" required>
 
         <label for="notatnikAccountPassword">Hasło</label>
-        <input
-          id="notatnikAccountPassword"
-          type="password"
-          minlength="8"
-          maxlength="128"
-          autocomplete="current-password"
-          required
-        >
+        <input id="notatnikAccountPassword" type="password" minlength="8" maxlength="128" autocomplete="current-password" required>
 
         <div id="notatnikAccountMessage" role="status"></div>
-
-        <button id="notatnikAccountSubmit" type="submit">
-          Zaloguj się
-        </button>
+        <button id="notatnikAccountSubmit" type="submit">Zaloguj się</button>
       </form>
 
-      <button id="notatnikAccountSwitch" type="button">
-        Nie masz konta? Zarejestruj się
-      </button>
-
-      <button id="notatnikAccountLogout" type="button">
-        Wyloguj się
-      </button>
+      <button id="notatnikAccountSwitch" type="button">Nie masz konta? Zarejestruj się</button>
+      <button id="notatnikAccountLogout" type="button">Wyloguj się</button>
     </section>
   `;
 
@@ -297,7 +300,6 @@
 
         if (typeof response.json === "function") {
           const body = await response.json();
-
           if (body?.error) message = body.error;
           else if (body?.message) message = body.message;
         } else if (typeof response.text === "function") {
@@ -330,13 +332,8 @@
       throw new Error(await readFunctionError(error));
     }
 
-    if (!data) {
-      throw new Error("Serwer nie zwrócił odpowiedzi.");
-    }
-
-    if (!data.success) {
-      throw new Error(data.error || "Operacja nie powiodła się.");
-    }
+    if (!data) throw new Error("Serwer nie zwrócił odpowiedzi.");
+    if (!data.success) throw new Error(data.error || "Operacja nie powiodła się.");
 
     return data;
   }
@@ -363,9 +360,7 @@
     setMessage("");
 
     try {
-      const action = currentMode === "register"
-        ? "register"
-        : "login";
+      const action = currentMode === "register" ? "register" : "login";
 
       const result = await callAccountFunction({
         action,
@@ -395,7 +390,6 @@
       );
 
       updateAccountButton();
-
       setTimeout(closeModal, 500);
     } catch (error) {
       console.error("Błąd konta:", error);
@@ -403,9 +397,7 @@
     } finally {
       button.disabled = false;
       button.textContent =
-        currentMode === "register"
-          ? "Utwórz konto"
-          : "Zaloguj się";
+        currentMode === "register" ? "Utwórz konto" : "Zaloguj się";
     }
   }
 
@@ -451,28 +443,16 @@
     }
   }
 
-  $("notatnikAccountForm").addEventListener(
-    "submit",
-    handleSubmit
-  );
+  $("notatnikAccountForm").addEventListener("submit", handleSubmit);
 
   $("notatnikAccountSwitch").addEventListener("click", () => {
-    currentMode =
-      currentMode === "login" ? "register" : "login";
-
+    currentMode = currentMode === "login" ? "register" : "login";
     setMessage("");
     updateMode();
   });
 
-  $("notatnikAccountClose").addEventListener(
-    "click",
-    closeModal
-  );
-
-  $("notatnikAccountLogout").addEventListener(
-    "click",
-    logout
-  );
+  $("notatnikAccountClose").addEventListener("click", closeModal);
+  $("notatnikAccountLogout").addEventListener("click", logout);
 
   overlay.addEventListener("click", event => {
     if (event.target === overlay) closeModal();
@@ -505,3 +485,4 @@
     updateAccountButton();
   });
 })();
+```
