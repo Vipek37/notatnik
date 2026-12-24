@@ -1,7 +1,7 @@
 
 /* =========================================
    NOTATNIK — SYNCHRONIZACJA Z SUPABASE
-   GOTO 8.3.2
+   SYSTEM KONT — NOWA WERSJA
 ========================================= */
 
 (() => {
@@ -17,15 +17,17 @@
   const OWNER_KEY = "notatnik_cloud_owner";
   const BACKUP_PREFIX = "notatnik_notes_backup_";
   const PLACEHOLDER_TITLE = "Pierwsza notatka";
+  const MAX_NOTE_SIZE = 700000;
 
   let activeUserId = null;
   let syncing = false;
   let syncTimer = null;
   let knownCloudIds = new Set();
   let syncQueue = Promise.resolve();
+  let syncPending = false;
 
   // -----------------------------------------
-  // POMOCNICZE
+  // STATUS
   // -----------------------------------------
 
   function setCloudStatus(message) {
@@ -35,6 +37,10 @@
       status.textContent = message;
     }
   }
+
+  // -----------------------------------------
+  // POMOCNICZE
+  // -----------------------------------------
 
   function isPlaceholder(note) {
     return (
@@ -50,6 +56,14 @@
 
   function makeUuid() {
     return crypto.randomUUID();
+  }
+
+  function ensureNoteId(note) {
+    if (!validUuid(note.id)) {
+      note.id = makeUuid();
+    }
+
+    return note;
   }
 
   function rowToNote(row) {
@@ -69,6 +83,9 @@
   }
 
   function noteToRow(note, userId) {
+    const created = Number(note.created) || Date.now();
+    const updated = Number(note.updated) || created;
+
     return {
       id: note.id,
       owner_id: userId,
@@ -76,13 +93,19 @@
       content: note.content || "",
       color: note.color || "#171923",
       list_type: note.listType || "",
-      created_at: new Date(note.created).toISOString(),
-      updated_at: new Date(note.updated).toISOString()
+      created_at: new Date(created).toISOString(),
+      updated_at: new Date(updated).toISOString()
     };
   }
 
+  // -----------------------------------------
+  // KOPIE LOKALNYCH NOTATEK
+  // -----------------------------------------
+
   function backupLocalNotes(ownerId) {
-    if (!ownerId || !Array.isArray(notes)) return;
+    if (!ownerId || !Array.isArray(notes)) {
+      return;
+    }
 
     try {
       localStorage.setItem(
@@ -100,13 +123,18 @@
         BACKUP_PREFIX + ownerId
       );
 
-      if (!backup) return false;
+      if (!backup) {
+        return false;
+      }
 
       const parsed = JSON.parse(backup);
 
-      if (!Array.isArray(parsed)) return false;
+      if (!Array.isArray(parsed)) {
+        return false;
+      }
 
       notes = parsed.map(normalizeNote);
+
       return true;
     } catch (error) {
       console.error("Błąd przywracania kopii:", error);
@@ -115,7 +143,7 @@
   }
 
   // -----------------------------------------
-  // POBIERANIE NOTATEK Z CHMURY
+  // POBIERANIE Z CHMURY
   // -----------------------------------------
 
   async function fetchCloudNotes(userId) {
@@ -125,44 +153,51 @@
       .eq("owner_id", userId)
       .order("updated_at", { ascending: false });
 
-    if (error) throw error;
+    if (error) {
+      throw error;
+    }
 
     return (data || []).map(rowToNote);
   }
 
   // -----------------------------------------
-  // ZAPIS NOTATEK W CHMURZE
+  // WYSYŁANIE DO CHMURY
   // -----------------------------------------
 
   async function uploadNotes(userId, list) {
-    if (!list.length) return [];
+    if (!list.length) {
+      return [];
+    }
 
     const prepared = list.map(note => {
-      if (!validUuid(note.id)) {
-        note.id = makeUuid();
-      }
+      ensureNoteId(note);
 
       return noteToRow(note, userId);
     });
 
-    // Ograniczenie chroni przed bardzo dużymi
-    // żądaniami zawierającymi obrazki base64.
     for (const row of prepared) {
-      if (new Blob([row.content]).size > 700000) {
+      if (
+        new Blob([row.content]).size > MAX_NOTE_SIZE
+      ) {
         throw new Error(
           'Notatka "' +
           (row.title || "Bez tytułu") +
-          '" jest zbyt duża do tej wersji synchronizacji. Obrazki przeniesiemy do Supabase Storage w kolejnym etapie.'
+          '" jest zbyt duża do tej wersji synchronizacji. ' +
+          "Obrazki przeniesiemy do Supabase Storage w kolejnym etapie."
         );
       }
     }
 
     const { data, error } = await client
       .from("notes")
-      .upsert(prepared, { onConflict: "id" })
+      .upsert(prepared, {
+        onConflict: "id"
+      })
       .select("*");
 
-    if (error) throw error;
+    if (error) {
+      throw error;
+    }
 
     return (data || []).map(rowToNote);
   }
@@ -172,7 +207,9 @@
   // -----------------------------------------
 
   async function initializeCloud(userId) {
-    if (syncing) return;
+    if (syncing) {
+      return;
+    }
 
     syncing = true;
     setCloudStatus("☁️ Łączenie z chmurą...");
@@ -180,19 +217,14 @@
     try {
       const previousOwner = localStorage.getItem(OWNER_KEY);
 
-      // Jeśli zalogował się inny użytkownik,
-      // zabezpieczamy poprzednie lokalne notatki.
-      if (previousOwner && previousOwner !== userId) {
-        backupLocalNotes(previousOwner);
-        notes = [];
-      }
-
-      // Przy powrocie poprzedniego użytkownika
-      // przywracamy jego lokalną kopię.
+      // Zabezpieczenie notatek poprzedniego konta.
       if (
         previousOwner &&
         previousOwner !== userId
       ) {
+        backupLocalNotes(previousOwner);
+        notes = [];
+
         restoreLocalNotes(userId);
       }
 
@@ -206,30 +238,24 @@
         cloudNotes.map(note => [note.id, note])
       );
 
-      // Lokalny pusty szablon nie trafia do chmury.
       const realLocalNotes = localNotes.filter(
         note => !isPlaceholder(note)
       );
 
-      // Łączymy notatki lokalne z chmurowymi.
-      // Lokalne wersje mają pierwszeństwo dla
-      // identycznych identyfikatorów.
+      // Łączenie notatek.
       const mergedMap = new Map(cloudMap);
 
       for (const note of realLocalNotes) {
-        if (!validUuid(note.id)) {
-          note.id = makeUuid();
-        }
-
+        ensureNoteId(note);
         mergedMap.set(note.id, note);
       }
 
       const merged = Array.from(mergedMap.values());
 
-      // Najpierw zapisujemy połączony zestaw.
+      // Najpierw zapisujemy połączone notatki.
       const saved = await uploadNotes(userId, merged);
 
-      // Dopiero po sukcesie podmieniamy lokalną listę.
+      // Dopiero po sukcesie aktualizujemy lokalne dane.
       notes = saved.map(normalizeNote);
 
       if (!notes.length) {
@@ -255,9 +281,13 @@
       }
 
       setCloudStatus("☁️ Zsynchronizowano");
+
       console.log("Cloud Sync: gotowe.");
     } catch (error) {
       console.error("Cloud Sync:", error);
+
+      activeUserId = null;
+
       setCloudStatus("☁️ Błąd synchronizacji");
 
       alert(
@@ -287,13 +317,15 @@
     setCloudStatus("☁️ Synchronizowanie...");
 
     try {
-      const localNotes = notes.map(normalizeNote);
+      const localNotes = notes.map(note => {
+        return ensureNoteId(normalizeNote(note));
+      });
+
       const localIds = new Set(
         localNotes.map(note => note.id)
       );
 
-      // Usuwamy z chmury notatki, które zostały
-      // usunięte z lokalnej listy.
+      // Usuwanie notatek skasowanych lokalnie.
       const deletedIds = [...knownCloudIds].filter(
         id => !localIds.has(id)
       );
@@ -305,7 +337,9 @@
           .eq("owner_id", activeUserId)
           .in("id", deletedIds);
 
-        if (error) throw error;
+        if (error) {
+          throw error;
+        }
       }
 
       const realNotes = localNotes.filter(
@@ -321,13 +355,13 @@
         saved.map(note => note.id)
       );
 
-      // Zapisujemy nowe identyfikatory UUID lokalnie.
-      notes = localNotes.map(note => {
-        const savedNote = saved.find(
-          item => item.id === note.id
-        );
+      // Aktualizacja identyfikatorów lokalnych.
+      const savedMap = new Map(
+        saved.map(note => [note.id, note])
+      );
 
-        return savedNote || note;
+      notes = localNotes.map(note => {
+        return savedMap.get(note.id) || note;
       });
 
       saveNotes();
@@ -336,28 +370,54 @@
       setCloudStatus("☁️ Zsynchronizowano");
     } catch (error) {
       console.error("Cloud Sync:", error);
+
       setCloudStatus("☁️ Błąd synchronizacji");
     } finally {
       syncing = false;
+
+      // Jeśli podczas synchronizacji pojawiły się
+      // kolejne zmiany, wykonujemy następną próbę.
+      if (syncPending) {
+        syncPending = false;
+        scheduleCloudSync();
+      }
     }
   }
 
+  // -----------------------------------------
+  // KOLEJKA SYNCHRONIZACJI
+  // -----------------------------------------
+
   function scheduleCloudSync() {
-    if (!activeUserId || syncing) return;
+    if (!activeUserId) {
+      return;
+    }
+
+    syncPending = true;
 
     clearTimeout(syncTimer);
 
     syncTimer = setTimeout(() => {
+      if (syncing) {
+        scheduleCloudSync();
+        return;
+      }
+
+      syncPending = false;
+
       syncQueue = syncQueue
         .then(performSync)
         .catch(error => {
-          console.error("Kolejka synchronizacji:", error);
+          console.error(
+            "Kolejka synchronizacji:",
+            error
+          );
         });
     }, 1200);
   }
 
   // -----------------------------------------
-  // PODŁĄCZENIE DO ISTNIEJĄCEGO ZAPISU
+  // PODŁĄCZENIE DO ZAPISYWANIA
   // -----------------------------------------
 
   const originalSaveNotes = saveNotes;
@@ -365,15 +425,15 @@
   saveNotes = function () {
     const result = originalSaveNotes();
 
-    if (result) {
-      scheduleCloudSync();
-    }
+    // Nie sprawdzamy wartości zwracanej przez
+    // saveNotes — może ona poprawnie nic nie zwracać.
+    scheduleCloudSync();
 
     return result;
   };
 
   // -----------------------------------------
-  // LOGOWANIE I WYLOGOWANIE
+  // OBSŁUGA SESJI
   // -----------------------------------------
 
   async function handleSession(session) {
@@ -382,12 +442,19 @@
     if (!user) {
       activeUserId = null;
       knownCloudIds.clear();
+
       clearTimeout(syncTimer);
+
+      syncPending = false;
+
       setCloudStatus("Gotowy");
+
       return;
     }
 
-    if (activeUserId === user.id) return;
+    if (activeUserId === user.id) {
+      return;
+    }
 
     activeUserId = user.id;
     knownCloudIds.clear();
@@ -395,9 +462,11 @@
     await initializeCloud(user.id);
   }
 
+  // -----------------------------------------
+  // ZMIANY STANU LOGOWANIA
+  // -----------------------------------------
+
   client.auth.onAuthStateChange((event, session) => {
-    // Nie wykonujemy zapytań do bazy bezpośrednio
-    // wewnątrz callbacku auth.
     if (
       event === "INITIAL_SESSION" ||
       event === "SIGNED_IN" ||
@@ -412,7 +481,10 @@
     }
   });
 
-  // Dodatkowe sprawdzenie istniejącej sesji.
+  // -----------------------------------------
+  // ODCZYT ISTNIEJĄCEJ SESJI
+  // -----------------------------------------
+
   client.auth.getSession().then(({ data, error }) => {
     if (error) {
       console.error("Odczyt sesji:", error);
@@ -420,7 +492,9 @@
     }
 
     if (data.session) {
-      handleSession(data.session);
+      handleSession(data.session).catch(error => {
+        console.error("Uruchomienie Cloud Sync:", error);
+      });
     }
   });
 
