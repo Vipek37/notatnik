@@ -23,10 +23,6 @@ let currentAccount = null;
 
 const accountEl = id => document.getElementById(id);
 
-function usernameToEmail(username) {
-  return username.toLowerCase() + "@notatnik.local";
-}
-
 function accountMessage(message, type = "") {
   const element = accountEl("accountMessage");
   if (!element) return;
@@ -394,16 +390,13 @@ async function loginAccount() {
   const username = accountEl("accountUsername").value.trim();
   const password = accountEl("accountPassword").value;
 
-  if (!username || !password) {
-    accountMessage("Wpisz nazwę użytkownika i hasło.", "error");
+  if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+    accountMessage("Nieprawidłowa nazwa użytkownika.", "error");
     return;
   }
 
-  if (
-    !username.includes("@") &&
-    !/^[a-zA-Z0-9_]{3,20}$/.test(username)
-  ) {
-    accountMessage("Nieprawidłowa nazwa użytkownika.", "error");
+  if (!password) {
+    accountMessage("Wpisz hasło.", "error");
     return;
   }
 
@@ -411,27 +404,14 @@ async function loginAccount() {
   accountMessage("Logowanie...");
 
   try {
-    let email;
-
-    if (username.includes("@")) {
-      email = username;
-    } else {
-      try {
-        const result = await callAccountFunction({
-          action: "login",
-          username
-        });
-
-        email = result.loginEmail;
-      } catch (lookupError) {
-        // Obsługa kont utworzonych przez wcześniejszą wersję.
-        email = usernameToEmail(username);
-      }
-    }
+    const result = await callAccountFunction({
+      action: "login",
+      username
+    });
 
     const { data, error } =
       await accountClient.auth.signInWithPassword({
-        email,
+        email: result.loginEmail,
         password
       });
 
