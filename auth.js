@@ -2,10 +2,9 @@
 /* =========================================
    NOTATNIK — SYSTEM KONT
    Logowanie nazwą użytkownika i hasłem
-   Supabase Auth + profiles
+   Supabase Auth + Edge Function
 ========================================= */
 
-// 1. SUPABASE
 const SUPABASE_URL = "https://aeequxecqwchrsuazolu.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_oRuFkrgZTH9p1SC2wJT-Qw_a4Cd6G_";
 
@@ -22,7 +21,6 @@ window.accountClient = accountClient;
 
 let currentAccount = null;
 
-// 2. POMOCNICZE
 const accountEl = id => document.getElementById(id);
 
 function usernameToEmail(username) {
@@ -56,7 +54,8 @@ function closeAccountModal() {
   accountModal.classList.add("account-hidden");
 }
 
-// 3. STYLE
+/* STYLE */
+
 const accountStyles = document.createElement("style");
 
 accountStyles.textContent = `
@@ -223,7 +222,8 @@ accountStyles.textContent = `
 
 document.head.appendChild(accountStyles);
 
-// 4. INTERFEJS
+/* INTERFEJS */
+
 const accountButton = document.createElement("button");
 accountButton.id = "accountButton";
 accountButton.textContent = "👤 Konto";
@@ -299,7 +299,8 @@ accountModal.innerHTML = `
 
 document.body.appendChild(accountModal);
 
-// 5. OBSŁUGA OKNA
+/* OKNO */
+
 accountButton.addEventListener("click", openAccountModal);
 
 accountEl("accountClose").addEventListener(
@@ -313,42 +314,29 @@ accountModal.addEventListener("click", event => {
   }
 });
 
-// 6. PROFIL
-async function ensureAccountProfile(user) {
-  const username = user.user_metadata?.username;
+/* EDGE FUNCTION */
 
-  if (!username) {
-    throw new Error("Brak nazwy użytkownika w profilu.");
+async function callAccountFunction(body) {
+  const { data, error } = await accountClient.functions.invoke(
+    "account-manager",
+    { body }
+  );
+
+  if (error) {
+    throw new Error(
+      data?.error || error.message || "Błąd połączenia z serwerem."
+    );
   }
 
-  const { data: existing, error: readError } =
-    await accountClient
-      .from("profiles")
-      .select("id, username")
-      .eq("id", user.id)
-      .maybeSingle();
-
-  if (readError) throw readError;
-
-  if (existing) {
-    return existing.username;
+  if (!data?.success) {
+    throw new Error(data?.error || "Operacja nie powiodła się.");
   }
 
-  const { data, error } = await accountClient
-    .from("profiles")
-    .insert({
-      id: user.id,
-      username: username
-    })
-    .select("username")
-    .single();
-
-  if (error) throw error;
-
-  return data.username;
+  return data;
 }
 
-// 7. REJESTRACJA
+/* REJESTRACJA */
+
 async function registerAccount() {
   const username = accountEl("accountUsername").value.trim();
   const password = accountEl("accountPassword").value;
@@ -370,65 +358,50 @@ async function registerAccount() {
   accountMessage("Tworzenie konta...");
 
   try {
-    const email = usernameToEmail(username);
-
-    const { data, error } = await accountClient.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          username: username
-        }
-      }
+    const result = await callAccountFunction({
+      action: "register",
+      username,
+      password
     });
+
+    const { data, error } =
+      await accountClient.auth.signInWithPassword({
+        email: result.loginEmail,
+        password
+      });
 
     if (error) throw error;
 
-    if (!data.session || !data.user) {
-      throw new Error(
-        "Supabase nie utworzył sesji. Sprawdź, czy Confirm email jest wyłączone."
-      );
-    }
-
-    await ensureAccountProfile(data.user);
-    await refreshAccount(data.user);
+    currentAccount = data.user;
+    updateAccountInterface();
 
     accountMessage("Konto utworzone! Zalogowano.", "success");
-
     accountEl("accountPassword").value = "";
   } catch (error) {
     console.error("Rejestracja:", error);
-
-    let message = error.message || "Nie udało się utworzyć konta.";
-
-    if (
-      message.toLowerCase().includes("already registered") ||
-      message.toLowerCase().includes("already exists")
-    ) {
-      message = "Ta nazwa użytkownika jest już zajęta.";
-    }
-
-    accountMessage(message, "error");
+    accountMessage(
+      error.message || "Nie udało się utworzyć konta.",
+      "error"
+    );
   } finally {
     accountBusy(false);
   }
 }
 
-// 8. LOGOWANIE
-async function loginAccount() {
-  const usernameOrEmail =
-    accountEl("accountUsername").value.trim();
+/* LOGOWANIE */
 
+async function loginAccount() {
+  const username = accountEl("accountUsername").value.trim();
   const password = accountEl("accountPassword").value;
 
-  if (!usernameOrEmail || !password) {
+  if (!username || !password) {
     accountMessage("Wpisz nazwę użytkownika i hasło.", "error");
     return;
   }
 
   if (
-    !usernameOrEmail.includes("@") &&
-    !/^[a-zA-Z0-9_]{3,20}$/.test(usernameOrEmail)
+    !username.includes("@") &&
+    !/^[a-zA-Z0-9_]{3,20}$/.test(username)
   ) {
     accountMessage("Nieprawidłowa nazwa użytkownika.", "error");
     return;
@@ -438,11 +411,23 @@ async function loginAccount() {
   accountMessage("Logowanie...");
 
   try {
-    // Można zalogować się nazwą użytkownika
-    // albo starym adresem e-mail.
-    const email = usernameOrEmail.includes("@")
-      ? usernameOrEmail
-      : usernameToEmail(usernameOrEmail);
+    let email;
+
+    if (username.includes("@")) {
+      email = username;
+    } else {
+      try {
+        const result = await callAccountFunction({
+          action: "login",
+          username
+        });
+
+        email = result.loginEmail;
+      } catch (lookupError) {
+        // Obsługa kont utworzonych przez wcześniejszą wersję.
+        email = usernameToEmail(username);
+      }
+    }
 
     const { data, error } =
       await accountClient.auth.signInWithPassword({
@@ -452,11 +437,10 @@ async function loginAccount() {
 
     if (error) throw error;
 
-    await ensureAccountProfile(data.user);
-    await refreshAccount(data.user);
+    currentAccount = data.user;
+    updateAccountInterface();
 
     accountMessage("Zalogowano pomyślnie!", "success");
-
     accountEl("accountPassword").value = "";
   } catch (error) {
     console.error("Logowanie:", error);
@@ -469,7 +453,8 @@ async function loginAccount() {
   }
 }
 
-// 9. WYLOGOWANIE
+/* WYLOGOWANIE */
+
 async function logoutAccount() {
   const { error } = await accountClient.auth.signOut();
 
@@ -483,11 +468,7 @@ async function logoutAccount() {
   accountMessage("Wylogowano.", "success");
 }
 
-// 10. INTERFEJS ZALOGOWANEGO UŻYTKOWNIKA
-async function refreshAccount(user) {
-  currentAccount = user;
-  updateAccountInterface();
-}
+/* INTERFEJS ZALOGOWANEGO */
 
 function updateAccountInterface() {
   const form = accountEl("accountForm");
@@ -509,7 +490,8 @@ function updateAccountInterface() {
   }
 }
 
-// 11. PRZYCISKI
+/* PRZYCISKI */
+
 accountEl("accountRegister").addEventListener(
   "click",
   registerAccount
@@ -525,7 +507,8 @@ accountEl("accountLogout").addEventListener(
   logoutAccount
 );
 
-// 12. SESJA
+/* SESJA */
+
 accountClient.auth.onAuthStateChange((event, session) => {
   if (event === "SIGNED_OUT") {
     currentAccount = null;
@@ -538,7 +521,8 @@ accountClient.auth.onAuthStateChange((event, session) => {
   }
 });
 
-// 13. START
+/* START */
+
 (async function initAccount() {
   const { data, error } = await accountClient.auth.getSession();
 
