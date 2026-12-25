@@ -458,11 +458,8 @@ function normalizeNote(note = {}) {
 
   return {
     id: safeText(note.id) || makeId(),
-
     title: safeText(note.title),
-
     content: safeText(note.content),
-
     color: normalizeColor(note.color),
 
     listType: validListTypes.includes(note.listType)
@@ -476,6 +473,10 @@ function normalizeNote(note = {}) {
     updated: Number.isFinite(Number(note.updated))
       ? Number(note.updated)
       : getTimestamp(),
+
+    folderId: typeof note.folderId === "string"
+      ? note.folderId
+      : null,
 
     locked: note.locked === true
   };
@@ -1624,13 +1625,16 @@ function createNote() {
   const note = normalizeNote({
     title: "",
     content: "",
-    color: DEFAULT_NOTE_COLOR
+    color: DEFAULT_NOTE_COLOR,
+
+    folderId: activeFolderId === "all"
+      ? null
+      : activeFolderId
   });
 
   notes.unshift(note);
 
   saveNotes();
-
   noteHistories.delete(note.id);
 
   openNote(note.id);
