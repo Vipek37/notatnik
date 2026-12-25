@@ -10,42 +10,91 @@
 <body>
   <div class="app">
     <aside class="sidebar">
-      <div class="brand">✎ <span>Notatnik</span></div>
-          
-      <button id="newNote" class="new-note">＋ Nowa notatka</button>
+
+      <!-- LOGO -->
+      <div class="brand">
+        <span class="brand-icon">📔</span>
+        <span>Notatnik</span>
+      </div>
+
+      <!-- NAWIGACJA -->
+      <div class="sidebar-navigation">
+
+        <div class="sidebar-navigation-label">WORKSPACE</div>
+
+        <button id="openCalendar" class="sidebar-nav-item">
+          <span class="sidebar-nav-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect x="3.5" y="5" width="17" height="16" rx="3"/>
+              <path d="M7.5 3v4M16.5 3v4M3.5 10h17"/>
+              <path d="M8 14h2M14 14h2M8 17h2"/>
+            </svg>
+          </span>
+          <span class="sidebar-nav-text">Kalendarz</span>
+          <span class="sidebar-nav-badge">PLAN</span>
+        </button>
+
+      </div>
+
+      <!-- NOWA NOTATKA -->
+      <button id="newNote" class="new-note">
+        <span>＋</span>
+        <span>Nowa notatka</span>
+      </button>
 
       <!-- FOLDERY -->
       <div class="folders-section">
 
         <div class="folders-heading">
           <span class="section-title">FOLDERY</span>
-          <button id="addFolder" class="add-folder-button" title="Utwórz folder">＋</button>
+          <button id="addFolder"
+                  class="add-folder-button"
+                  title="Utwórz folder">＋</button>
         </div>
 
         <div id="foldersList" class="folders-list">
-
           <button class="folder-item active" data-folder-id="all">
             <span class="folder-icon">▦</span>
             <span>Wszystkie notatki</span>
           </button>
-
         </div>
 
       </div>
 
-      <div class="section-title">TWOJE NOTATKI</div>
+      <!-- TWOJE NOTATKI -->
+      <div class="notes-section">
 
-      <input id="search" class="search" type="text" placeholder="Szukaj notatek...">
-      <div id="notesList" class="notes-list"></div>
+        <div class="section-title">TWOJE NOTATKI</div>
 
+        <input
+          id="search"
+          class="search"
+          type="text"
+          placeholder="Szukaj notatek..."
+        >
+
+        <div id="notesList" class="notes-list"></div>
+
+      </div>
+
+      <!-- DOLNY PANEL -->
       <div class="sidebar-bottom">
+
         <button id="openTrash" class="trash-button">
           <span>▤ Kosz</span>
           <span id="trashCount">0</span>
         </button>
-        <button id="openSettings" class="settings-sidebar-button">⚙ Ustawienia</button>
-        <div class="notes-counter"><span id="notesCount">0</span> notatek</div>
+
+        <button id="openSettings" class="settings-sidebar-button">
+          ⚙ Ustawienia
+        </button>
+
+        <div class="notes-counter">
+          <span id="notesCount">0</span> notatek
+        </div>
+
       </div>
+
     </aside>
 
     <main class="main">
@@ -319,9 +368,7 @@
   </div>
 
   <script src="script.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="auth.js"></script>
-  <script src="cloud-sync.js"></script>
 </body>
 
 <!-- OKNO TWORZENIA FOLDERU -->

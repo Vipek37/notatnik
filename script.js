@@ -4613,3 +4613,672 @@ document.addEventListener("DOMContentLoaded", () => {
   initFolderEvents();
   renderFolders();
 });
+
+
+/* ============================================================
+   NOTATNIK — MODUŁ KALENDARZA
+   Wydarzenia, miesiące, przypisywanie do notatek
+   ============================================================ */
+
+(() => {
+  "use strict";
+
+  const EVENTS_KEY = "notatnik_calendar_events_v1";
+
+  let calendarDate = new Date();
+  let selectedDate = localDate(new Date());
+  let editingEventId = null;
+
+  let calendarEvents = loadEvents();
+
+  const main = document.querySelector(".main");
+  const calendarButton = document.getElementById("openCalendar");
+  const editorView = document.getElementById("editorView");
+  const trashView = document.getElementById("trashView");
+  const editorActions = document.getElementById("editorActions");
+  const trashActions = document.getElementById("trashActions");
+
+  if (!main || !calendarButton || !editorView) {
+    console.error("Kalendarz: nie znaleziono wymaganych elementów HTML.");
+    return;
+  }
+
+  function localDate(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+
+  function loadEvents() {
+    try {
+      const data = JSON.parse(localStorage.getItem(EVENTS_KEY) || "[]");
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveEvents() {
+    localStorage.setItem(EVENTS_KEY, JSON.stringify(calendarEvents));
+  }
+
+  function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    })[char]);
+  }
+
+  function getNotes() {
+    try {
+      const data = JSON.parse(localStorage.getItem("notatnik_notes") || "[]");
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function getMonthName(date) {
+    return date.toLocaleDateString("pl-PL", {
+      month: "long",
+      year: "numeric"
+    });
+  }
+
+  function formatDate(dateString) {
+    const [year, month, day] = dateString.split("-").map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString("pl-PL", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric"
+    });
+  }
+
+  function getEventsForDate(dateString) {
+    return calendarEvents
+      .filter(event => event.date === dateString)
+      .sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+  }
+
+  function getUpcomingEvents() {
+    const today = localDate(new Date());
+
+    return [...calendarEvents]
+      .filter(event => event.date >= today)
+      .sort((a, b) => {
+        const first = `${a.date} ${a.time || "00:00"}`;
+        const second = `${b.date} ${b.time || "00:00"}`;
+        return first.localeCompare(second);
+      })
+      .slice(0, 6);
+  }
+
+  function ensureCalendarView() {
+    let view = document.getElementById("calendarView");
+
+    if (view) return view;
+
+    view = document.createElement("section");
+    view.id = "calendarView";
+    view.className = "calendar-view hidden";
+
+    view.innerHTML = `
+      <div class="calendar-header">
+        <div>
+          <div class="calendar-eyebrow">ORGANIZACJA</div>
+          <h1>Kalendarz</h1>
+          <p>Wszystkie Twoje plany w jednym miejscu.</p>
+        </div>
+
+        <button type="button" class="calendar-add-button" id="calendarAddEvent">
+          <span>＋</span> Nowe wydarzenie
+        </button>
+      </div>
+
+      <div class="calendar-layout">
+        <div class="calendar-main-panel">
+
+          <div class="calendar-month-header">
+            <button type="button" id="calendarPrevMonth" class="calendar-arrow">‹</button>
+            <h2 id="calendarMonthTitle"></h2>
+            <button type="button" id="calendarNextMonth" class="calendar-arrow">›</button>
+            <button type="button" id="calendarToday" class="calendar-today">Dzisiaj</button>
+          </div>
+
+          <div class="calendar-weekdays">
+            <span>PON</span>
+            <span>WT</span>
+            <span>ŚR</span>
+            <span>CZW</span>
+            <span>PT</span>
+            <span>SOB</span>
+            <span>ND</span>
+          </div>
+
+          <div id="calendarDays" class="calendar-days"></div>
+
+        </div>
+
+        <aside class="calendar-side-panel">
+
+          <div class="calendar-selected-heading">
+            <span class="calendar-eyebrow">WYBRANY DZIEŃ</span>
+            <h2 id="calendarSelectedDate"></h2>
+          </div>
+
+          <div id="calendarDayEvents" class="calendar-day-events"></div>
+
+          <button type="button" id="calendarAddForDay" class="calendar-secondary-button">
+            ＋ Dodaj wydarzenie
+          </button>
+
+          <div class="calendar-upcoming">
+            <div class="calendar-upcoming-heading">
+              <h3>Nadchodzące</h3>
+              <span>NAJBLIŻSZE</span>
+            </div>
+            <div id="calendarUpcomingList"></div>
+          </div>
+
+        </aside>
+      </div>
+
+      <div id="calendarFormPanel" class="calendar-form-panel hidden">
+        <div class="calendar-form-heading">
+          <div>
+            <span class="calendar-eyebrow">PLANOWANIE</span>
+            <h2 id="calendarFormTitle">Nowe wydarzenie</h2>
+          </div>
+          <button type="button" id="calendarCloseForm" class="calendar-close">✕</button>
+        </div>
+
+        <form id="calendarEventForm">
+
+          <label for="calendarEventName">Nazwa wydarzenia</label>
+          <input id="calendarEventName" maxlength="100"
+                 placeholder="Np. Spotkanie, projekt, przypomnienie..." required>
+
+          <label for="calendarEventDescription">Opis</label>
+          <textarea id="calendarEventDescription" rows="3"
+                    maxlength="1000" placeholder="Dodatkowe informacje..."></textarea>
+
+          <div class="calendar-form-row">
+            <div>
+              <label for="calendarEventDate">Data</label>
+              <input id="calendarEventDate" type="date" required>
+            </div>
+            <div>
+              <label for="calendarEventTime">Godzina</label>
+              <input id="calendarEventTime" type="time">
+            </div>
+          </div>
+
+          <label for="calendarEventNote">Powiąż z notatką</label>
+          <select id="calendarEventNote">
+            <option value="">Bez powiązania</option>
+          </select>
+
+          <div class="calendar-form-buttons">
+            <button type="button" id="calendarCancelForm">Anuluj</button>
+            <button type="submit" id="calendarSaveEvent">Zapisz wydarzenie</button>
+          </div>
+
+          <button type="button" id="calendarDeleteEvent" class="calendar-delete-event hidden">
+            Usuń wydarzenie
+          </button>
+
+        </form>
+      </div>
+    `;
+
+    main.appendChild(view);
+
+    return view;
+  }
+
+  const view = ensureCalendarView();
+
+  const daysContainer = document.getElementById("calendarDays");
+  const monthTitle = document.getElementById("calendarMonthTitle");
+  const selectedDateTitle = document.getElementById("calendarSelectedDate");
+  const dayEventsContainer = document.getElementById("calendarDayEvents");
+  const upcomingContainer = document.getElementById("calendarUpcomingList");
+  const formPanel = document.getElementById("calendarFormPanel");
+  const eventForm = document.getElementById("calendarEventForm");
+
+  function showCalendar() {
+    editorView.classList.add("hidden");
+    if (trashView) trashView.classList.add("hidden");
+
+    view.classList.remove("hidden");
+
+    if (editorActions) editorActions.classList.add("hidden");
+    if (trashActions) trashActions.classList.add("hidden");
+
+    calendarButton.classList.add("active");
+
+    renderCalendar();
+  }
+
+  function hideCalendar() {
+    view.classList.add("hidden");
+    calendarButton.classList.remove("active");
+  }
+
+  function openEditor() {
+    hideCalendar();
+
+    editorView.classList.remove("hidden");
+    if (trashView) trashView.classList.add("hidden");
+
+    if (editorActions) editorActions.classList.remove("hidden");
+    if (trashActions) trashActions.classList.add("hidden");
+  }
+
+  function renderCalendar() {
+    monthTitle.textContent = getMonthName(calendarDate);
+    selectedDateTitle.textContent = formatDate(selectedDate);
+
+    renderDays();
+    renderDayEvents();
+    renderUpcoming();
+  }
+
+  function renderDays() {
+    daysContainer.innerHTML = "";
+
+    const year = calendarDate.getFullYear();
+    const month = calendarDate.getMonth();
+
+    const firstDay = new Date(year, month, 1);
+    const lastDay = new Date(year, month + 1, 0);
+
+    let startOffset = firstDay.getDay() - 1;
+    if (startOffset < 0) startOffset = 6;
+
+    const totalCells = Math.ceil((startOffset + lastDay.getDate()) / 7) * 7;
+    const today = localDate(new Date());
+
+    for (let i = 0; i < totalCells; i++) {
+      const dayNumber = i - startOffset + 1;
+
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.className = "calendar-day";
+
+      if (dayNumber < 1 || dayNumber > lastDay.getDate()) {
+        const outsideDate = new Date(year, month, dayNumber);
+        cell.classList.add("calendar-day-outside");
+        cell.textContent = outsideDate.getDate();
+        cell.disabled = true;
+      } else {
+        const dateString = localDate(new Date(year, month, dayNumber));
+        const events = getEventsForDate(dateString);
+
+        cell.textContent = dayNumber;
+
+        if (dateString === today) cell.classList.add("calendar-day-today");
+        if (dateString === selectedDate) cell.classList.add("calendar-day-selected");
+        if (events.length) cell.classList.add("calendar-day-has-events");
+
+        if (events.length) {
+          const dot = document.createElement("span");
+          dot.className = "calendar-day-dot";
+          cell.appendChild(dot);
+        }
+
+        cell.addEventListener("click", () => {
+          selectedDate = dateString;
+          renderCalendar();
+        });
+      }
+
+      daysContainer.appendChild(cell);
+    }
+  }
+
+  function renderDayEvents() {
+    const events = getEventsForDate(selectedDate);
+
+    if (!events.length) {
+      dayEventsContainer.innerHTML = `
+        <div class="calendar-empty-day">
+          <span>☼</span>
+          <strong>Brak wydarzeń</strong>
+          <p>Ten dzień jest jeszcze wolny.</p>
+        </div>
+      `;
+      return;
+    }
+
+    dayEventsContainer.innerHTML = events.map(event => `
+      <button type="button"
+              class="calendar-event-card"
+              data-edit-event="${escapeHTML(event.id)}">
+        <span class="calendar-event-line"></span>
+        <span class="calendar-event-content">
+          <strong>${escapeHTML(event.title)}</strong>
+          <small>${escapeHTML(event.time || "Bez określonej godziny")}</small>
+          ${event.description ? `<span>${escapeHTML(event.description)}</span>` : ""}
+        </span>
+        <span class="calendar-event-edit">✎</span>
+      </button>
+    `).join("");
+
+    dayEventsContainer.querySelectorAll("[data-edit-event]").forEach(button => {
+      button.addEventListener("click", () => {
+        editEvent(button.dataset.editEvent);
+      });
+    });
+  }
+
+  function renderUpcoming() {
+    const events = getUpcomingEvents();
+
+    if (!events.length) {
+      upcomingContainer.innerHTML = `
+        <div class="calendar-upcoming-empty">
+          Nie masz jeszcze zaplanowanych wydarzeń.
+        </div>
+      `;
+      return;
+    }
+
+    upcomingContainer.innerHTML = events.map(event => `
+      <button type="button"
+              class="calendar-upcoming-item"
+              data-upcoming-date="${escapeHTML(event.date)}">
+        <span class="calendar-upcoming-date">
+          <strong>${Number(event.date.slice(8, 10))}</strong>
+          <small>${new Date(
+            Number(event.date.slice(0, 4)),
+            Number(event.date.slice(5, 7)) - 1,
+            1
+          ).toLocaleDateString("pl-PL", { month: "short" })}</small>
+        </span>
+        <span class="calendar-upcoming-info">
+          <strong>${escapeHTML(event.title)}</strong>
+          <small>${escapeHTML(event.time || "Cały dzień")}</small>
+        </span>
+      </button>
+    `).join("");
+
+    upcomingContainer.querySelectorAll("[data-upcoming-date]").forEach(button => {
+      button.addEventListener("click", () => {
+        selectedDate = button.dataset.upcomingDate;
+        const [year, month] = selectedDate.split("-").map(Number);
+        calendarDate = new Date(year, month - 1, 1);
+        renderCalendar();
+      });
+    });
+  }
+
+  function refreshNoteOptions(selectedNoteId = "") {
+    const select = document.getElementById("calendarEventNote");
+    const notes = getNotes();
+
+    select.innerHTML = '<option value="">Bez powiązania</option>';
+
+    notes.forEach(note => {
+      const option = document.createElement("option");
+      option.value = note.id;
+      option.textContent = note.title || "Bez tytułu";
+      select.appendChild(option);
+    });
+
+    select.value = selectedNoteId || "";
+  }
+
+  function openNewEvent(date = selectedDate) {
+    editingEventId = null;
+
+    eventForm.reset();
+
+    document.getElementById("calendarFormTitle").textContent = "Nowe wydarzenie";
+    document.getElementById("calendarSaveEvent").textContent = "Zapisz wydarzenie";
+    document.getElementById("calendarDeleteEvent").classList.add("hidden");
+
+    document.getElementById("calendarEventDate").value = date;
+    refreshNoteOptions();
+
+    formPanel.classList.remove("hidden");
+    document.getElementById("calendarEventName").focus();
+  }
+
+  function editEvent(id) {
+    const event = calendarEvents.find(item => item.id === id);
+    if (!event) return;
+
+    editingEventId = id;
+
+    document.getElementById("calendarFormTitle").textContent = "Edytuj wydarzenie";
+    document.getElementById("calendarEventName").value = event.title || "";
+    document.getElementById("calendarEventDescription").value = event.description || "";
+    document.getElementById("calendarEventDate").value = event.date;
+    document.getElementById("calendarEventTime").value = event.time || "";
+
+    refreshNoteOptions(event.noteId);
+
+    document.getElementById("calendarSaveEvent").textContent = "Zapisz zmiany";
+    document.getElementById("calendarDeleteEvent").classList.remove("hidden");
+
+    formPanel.classList.remove("hidden");
+  }
+
+  function closeForm() {
+    formPanel.classList.add("hidden");
+    editingEventId = null;
+  }
+
+  eventForm.addEventListener("submit", event => {
+    event.preventDefault();
+
+    const title = document.getElementById("calendarEventName").value.trim();
+    const description = document.getElementById("calendarEventDescription").value.trim();
+    const date = document.getElementById("calendarEventDate").value;
+    const time = document.getElementById("calendarEventTime").value;
+    const noteId = document.getElementById("calendarEventNote").value;
+
+    if (!title || !date) return;
+
+    const newEvent = {
+      id: editingEventId || (
+        window.crypto && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `event_${Date.now()}_${Math.random().toString(16).slice(2)}`
+      ),
+      title,
+      description,
+      date,
+      time,
+      noteId,
+      updatedAt: new Date().toISOString()
+    };
+
+    if (editingEventId) {
+      calendarEvents = calendarEvents.map(item =>
+        item.id === editingEventId ? newEvent : item
+      );
+    } else {
+      calendarEvents.push(newEvent);
+    }
+
+    saveEvents();
+
+    selectedDate = date;
+    const [year, month] = date.split("-").map(Number);
+    calendarDate = new Date(year, month - 1, 1);
+
+    closeForm();
+    renderCalendar();
+  });
+
+  function deleteCurrentEvent() {
+    if (!editingEventId) return;
+
+    const event = calendarEvents.find(item => item.id === editingEventId);
+    if (!event) return;
+
+    if (!confirm(`Czy usunąć wydarzenie „${event.title}”?`)) return;
+
+    calendarEvents = calendarEvents.filter(item => item.id !== editingEventId);
+    saveEvents();
+
+    closeForm();
+    renderCalendar();
+  }
+
+  document.getElementById("calendarPrevMonth").addEventListener("click", () => {
+    calendarDate.setMonth(calendarDate.getMonth() - 1);
+    renderCalendar();
+  });
+
+  document.getElementById("calendarNextMonth").addEventListener("click", () => {
+    calendarDate.setMonth(calendarDate.getMonth() + 1);
+    renderCalendar();
+  });
+
+  document.getElementById("calendarToday").addEventListener("click", () => {
+    calendarDate = new Date();
+    selectedDate = localDate(new Date());
+    renderCalendar();
+  });
+
+  document.getElementById("calendarAddEvent").addEventListener("click", () => {
+    openNewEvent();
+  });
+
+  document.getElementById("calendarAddForDay").addEventListener("click", () => {
+    openNewEvent(selectedDate);
+  });
+
+  document.getElementById("calendarCloseForm").addEventListener("click", closeForm);
+  document.getElementById("calendarCancelForm").addEventListener("click", closeForm);
+  document.getElementById("calendarDeleteEvent").addEventListener("click", deleteCurrentEvent);
+
+  calendarButton.addEventListener("click", showCalendar);
+
+  /*
+    Po otwarciu notatki z powiązania wydarzenia
+    przywracamy standardowy widok edytora.
+  */
+  const originalOpenNote = window.openNote;
+
+  if (typeof originalOpenNote === "function") {
+    window.openNote = function (...args) {
+      openEditor();
+      return originalOpenNote.apply(this, args);
+    };
+  }
+
+  /*
+    Kliknięcie nazwy powiązanej notatki w wydarzeniu
+    otwiera tę notatkę, jeśli silnik udostępnia openNote.
+  */
+  function addNoteLinks() {
+    dayEventsContainer.querySelectorAll(".calendar-event-card").forEach(button => {
+      const event = calendarEvents.find(item => item.id === button.dataset.editEvent);
+      if (!event || !event.noteId) return;
+
+      const note = getNotes().find(item => String(item.id) === String(event.noteId));
+      if (!note) return;
+
+      const content = button.querySelector(".calendar-event-content");
+      if (!content) return;
+
+      const link = document.createElement("span");
+      link.className = "calendar-linked-note";
+      link.textContent = `📄 ${note.title || "Powiązana notatka"}`;
+      content.appendChild(link);
+    });
+  }
+
+  const observer = new MutationObserver(() => {
+    addNoteLinks();
+  });
+
+  observer.observe(dayEventsContainer, { childList: true });
+
+  renderCalendar();
+
+  console.log("Kalendarz Notatnika został uruchomiony.");
+})();
+
+// ==========================================
+// EDYTOWANIE WYDARZEŃ — POPRAWKA
+// ==========================================
+
+(() => {
+  const eventsKey = "notatnik_calendar_events_v1";
+
+  const getEvents = () => {
+    try {
+      return JSON.parse(localStorage.getItem(eventsKey)) || [];
+    } catch {
+      return [];
+    }
+  };
+
+  const saveEvents = events => {
+    localStorage.setItem(eventsKey, JSON.stringify(events));
+  };
+
+  function editEvent(eventId) {
+    const events = getEvents();
+    const event = events.find(item => String(item.id) === String(eventId));
+
+    if (!event) return;
+
+    const form = document.getElementById("calendarEventForm");
+    if (!form) return;
+
+    form.classList.remove("hidden");
+
+    const title = form.querySelector("#calendarEventTitle");
+    const description = form.querySelector("#calendarEventDescription");
+    const date = form.querySelector("#calendarEventDate");
+    const time = form.querySelector("#calendarEventTime");
+    const note = form.querySelector("#calendarEventNote");
+
+    if (title) title.value = event.title || "";
+    if (description) description.value = event.description || "";
+    if (date) date.value = event.date || "";
+    if (time) time.value = event.time || "";
+    if (note) note.value = event.noteId || "";
+
+    const idField = form.querySelector("#calendarEditingEventId");
+
+    if (idField) {
+      idField.value = event.id;
+    } else {
+      const hidden = document.createElement("input");
+      hidden.type = "hidden";
+      hidden.id = "calendarEditingEventId";
+      hidden.value = event.id;
+      form.appendChild(hidden);
+    }
+
+    const heading = form.querySelector("h2, h3");
+    if (heading) heading.textContent = "Edytuj wydarzenie";
+
+    const saveButton = form.querySelector('button[type="submit"]');
+    if (saveButton) saveButton.textContent = "Zapisz zmiany";
+  }
+
+  document.addEventListener("click", event => {
+    const card = event.target.closest("[data-event-id]");
+    if (!card) return;
+
+    if (event.target.closest("button")) return;
+
+    editEvent(card.dataset.eventId);
+  });
+
+  // Udostępnienie funkcji do obsługi kalendarza.
+  window.editCalendarEvent = editEvent;
+})();
