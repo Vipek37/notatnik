@@ -3832,14 +3832,12 @@ body[data-theme="light"] .sidebar-nav-item:hover {
    ============================================================ */
 
 .calendar-view {
+  flex: 1 1 0;
   width: 100%;
-  height: 100%;
+  height: auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 38px clamp(20px, 5vw, 65px) 55px;
-  color: var(--text);
-  animation: calendarAppear .3s ease;
-}
+  box-sizing: border-box;
 
 .calendar-view.hidden {
   display: none !important;
